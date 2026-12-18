@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cờ Vua Online - Socket.IO</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #11141a; color: #eef2f7; margin: 0; padding: 16px; display: grid; place-items: center; }
+    .app { width: min(920px, 100%); display: grid; gap: 14px; }
+    .bar, .admin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #1b212c; padding: 10px 12px; border-radius: 10px; }
+    input, select, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #323c4d; background: #11141a; color: #eef2f7; }
+    button { cursor: pointer; background: #2b59c3; border: none; font-weight: 600; }
+    button.danger { background: #a63434; }
+    .board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(520px, 92vw); aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 2px solid #3a465c; }
+    .sq { display: grid; place-items: center; font-size: clamp(20px, 4vw, 34px); user-select: none; cursor: pointer; position: relative; }
+    .sq.light { background: #d8c3a5; color: #151515; }
+    .sq.dark { background: #76563b; color: #fff; }
+    .sq.sel { outline: 3px solid #22d3ee; outline-offset: -3px; }
+    .badge { font-size: 10px; position: absolute; bottom: 2px; right: 3px; background: rgba(0,0,0,.7); color: #fff; padding: 1px 4px; border-radius: 4px; }
+    .meta { font-size: 14px; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="bar">
+      <input id="nameInput" placeholder="Tên người chơi" value="Player" />
+      <button id="createBtn">Tạo phòng 6 ký tự</button>
+      <input id="codeInput" placeholder="MÃ PHÒNG" maxlength="6" style="width:100px;text-transform:uppercase" />
+      <button id="joinBtn">Vào phòng</button>
+      <span class="meta" id="statusText">Chưa vào phòng</span>
+    </div>
+
+    <div class="admin">
+      <strong>Admin:</strong>
+      <input id="adminKeyInput" type="password" placeholder="Admin key (mặc định admin123)" value="admin123" />
+      <select id="spawnColor">
+        <option value="w">Phe Trắng (w)</option>
+        <option value="b">Phe Đen (b)</option>
+      </select>
+      <select id="spawnType">
+        <option value="jotaro">Jotaro (Custom)</option>
+        <option value="mahoraga">Mahoraga (Custom)</option>
+        <option value="q">Hậu (q)</option>
+        <option value="r">Xe (r)</option>
+        <option value="n">Mã (n)</option>
+        <option value="b">Tượng (b)</option>
+        <option value="p">Tốt (p)</option>
+      </select>
+      <button id="spawnAtSelBtn">Spawn tại ô đang chọn</button>
+      <button class="danger" id="removeAtSelBtn">Xóa quân tại ô</button>
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+      <div class="board" id="board"></div>
+      <div class="meta" style="flex:1;min-width:220px">
+        <div>Phòng: <strong id="roomCode">-</strong></div>
+        <div>Vai trò: <strong id="roleText">-</strong></div>
+        <div>Lượt: <strong id="turnText">-</strong></div>
+        <div>Sự kiện: <span id="eventText">-</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const GLYPHS = {
+      w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙", jotaro: "🧥", mahoraga: "🛞" },
+      b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟", jotaro: "🕶️", mahoraga: "⚔️" },
+    };
+
+    let state = { code: null, role: "spectator", turn: "w", board: Array.from({ length: 8 }, () => Array(8).fill(null)) };
+    let selected = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function renderBoard() {
+      const el = $("board");
+      el.innerHTML = "";
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const sq = document.createElement("div");
+          sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+          if (selected && selected.r === r && selected.c === c) sq.classList.add("sel");
+
+          const piece = state.board[r]?.[c];
+          if (piece) {
+            sq.textContent = GLYPHS[piece.color]?.[piece.type] || piece.type;
+            if (piece.custom) {
+              const b = document.createElement("span");
+              b.className = "badge";
+              b.textContent = piece.type.slice(0, 3).toUpperCase();
+              sq.appendChild(b);
+            }
+          }
+          sq.onclick = () => onSquareClick(r, c);
+          el.appendChild(sq);
+        }
+      }
+    }
+
+    function onSquareClick(r, c) {
+      if (!selected) {
+        if (state.board[r]?.[c]) selected = { r, c };
+        renderBoard();
+        return;
+      }
+      if (selected.r === r && selected.c === c) {
+        selected = null;
+        renderBoard();
+        return;
+      }
+      if (state.code) {
+        socket.emit("make_move", { code: state.code, from: selected, to: { r, c } });
+      }
+      selected = null;
+      renderBoard();
+    }
+
+    $("createBtn").onclick = () => socket.emit("create_room", { name: $("nameInput").value });
+    $("joinBtn").onclick = () => socket.emit("join_room", { code: $("codeInput").value, name: $("nameInput").value });
+
+    $("spawnAtSelBtn").onclick = () => {
+      if (!state.code || !selected) return alert("Chọn 1 ô trên bàn cờ trước.");
+      socket.emit("admin_spawn", {
+        code: state.code,
+        adminKey: $("adminKeyInput").value,
+        r: selected.r,
+        c: selected.c,
+        color: $("spawnColor").value,
+        type: $("spawnType").value,
+      });
+    };
+
+    $("removeAtSelBtn").onclick = () => {
+      if (!state.code || !selected) return alert("Chọn 1 ô trên bàn cờ trước.");
+      socket.emit("admin_remove", {
+        code: state.code,
+        adminKey: $("adminKeyInput").value,
+        r: selected.r,
+        c: selected.c,
+      });
+    };
+
+    socket.on("role_assigned", ({ role, code }) => {
+      state.role = role;
+      state.code = code;
+      $("codeInput").value = code;
+      $("roleText").textContent = role;
+      $("roomCode").textContent = code;
+    });
+
+    socket.on("room_state", ({ role, room }) => {
+      if (role) state.role = role;
+      state.code = room.code;
+      state.turn = room.turn;
+      state.board = room.board;
+      $("codeInput").value = room.code;
+      $("roomCode").textContent = room.code;
+      $("roleText").textContent = state.role;
+      $("turnText").textContent = room.turn === "w" ? "Trắng" : "Đen";
+      $("eventText").textContent = room.lastEvent || "-";
+      $("statusText").textContent = `Đã nối (${room.players.length}/2 người chơi, ${room.spectatorsCount} khán giả)`;
+      renderBoard();
+    });
+
+    socket.on("room_error", (msg) => alert(msg));
+    renderBoard();
+  </script>
+</body>
+</html>
