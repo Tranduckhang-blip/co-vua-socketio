@@ -1,171 +1,278 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Cờ Vua Online - Socket.IO</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cờ Vua Online (Socket.IO)</title>
+  <script src="/socket.io/socket.io.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; background: #11141a; color: #eef2f7; margin: 0; padding: 16px; display: grid; place-items: center; }
-    .app { width: min(920px, 100%); display: grid; gap: 14px; }
-    .bar, .admin { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #1b212c; padding: 10px 12px; border-radius: 10px; }
-    input, select, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #323c4d; background: #11141a; color: #eef2f7; }
-    button { cursor: pointer; background: #2b59c3; border: none; font-weight: 600; }
-    button.danger { background: #a63434; }
-    .board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(520px, 92vw); aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 2px solid #3a465c; }
-    .sq { display: grid; place-items: center; font-size: clamp(20px, 4vw, 34px); user-select: none; cursor: pointer; position: relative; }
-    .sq.light { background: #d8c3a5; color: #151515; }
-    .sq.dark { background: #76563b; color: #fff; }
-    .sq.sel { outline: 3px solid #22d3ee; outline-offset: -3px; }
-    .badge { font-size: 10px; position: absolute; bottom: 2px; right: 3px; background: rgba(0,0,0,.7); color: #fff; padding: 1px 4px; border-radius: 4px; }
-    .meta { font-size: 14px; color: #cbd5e1; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 14px; }
+    .container { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px; }
+    h1 { font-size: 1.25rem; text-align: center; color: #38bdf8; margin-bottom: 4px; }
+    .sub { text-align: center; font-size: 0.8rem; color: #94a3b8; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    input, select, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 0.9rem; }
+    input { flex: 1; min-width: 120px; }
+    button { background: #2563eb; border: none; font-weight: 600; cursor: pointer; }
+    button:hover { opacity: 0.92; }
+    button.red { background: #dc2626; }
+    button.green { background: #16a34a; }
+    button.purple { background: #7c3aed; }
+    button.gray { background: #475569; }
+    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 999px; background: #eab308; color: #0f172a; font-weight: 700; }
+    .board { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 2px solid #475569; user-select: none; }
+    .sq { display: flex; align-items: center; justify-content: center; font-size: clamp(22px, 7.5vw, 38px); cursor: pointer; position: relative; }
+    .light { background: #e2c799; color: #0f172a; }
+    .dark { background: #8c6239; color: #0f172a; }
+    .selected { outline: 3px solid #38bdf8; outline-offset: -3px; }
+    .piece-j { font-size: 0.75rem; font-weight: 800; background: #4c1d95; color: #fde047; padding: 2px 5px; border-radius: 6px; border: 1px solid #fde047; }
+    .piece-m { font-size: 0.75rem; font-weight: 800; background: #f8fafc; color: #0f172a; padding: 2px 5px; border-radius: 6px; border: 2px solid #dc2626; }
+    .hidden { display: none !important; }
+    .info-bar { display: flex; justify-content: space-between; font-size: 0.85rem; color: #cbd5e1; }
+    .msg { font-size: 0.82rem; color: #fbbf24; min-height: 18px; text-align: center; }
   </style>
 </head>
 <body>
-  <div class="app">
-    <div class="bar">
-      <input id="nameInput" placeholder="Tên người chơi" value="Player" />
-      <button id="createBtn">Tạo phòng 6 ký tự</button>
-      <input id="codeInput" placeholder="MÃ PHÒNG" maxlength="6" style="width:100px;text-transform:uppercase" />
-      <button id="joinBtn">Vào phòng</button>
-      <span class="meta" id="statusText">Chưa vào phòng</span>
+  <div class="container">
+    <div>
+      <h1>♔ Cờ Vua Online</h1>
+      <div class="sub">Server Socket.IO • Không PeerJS</div>
     </div>
 
-    <div class="admin">
-      <strong>Admin:</strong>
-      <input id="adminKeyInput" type="password" placeholder="Admin key (mặc định admin123)" value="admin123" />
-      <select id="spawnColor">
-        <option value="w">Phe Trắng (w)</option>
-        <option value="b">Phe Đen (b)</option>
-      </select>
-      <select id="spawnType">
-        <option value="jotaro">Jotaro (Custom)</option>
-        <option value="mahoraga">Mahoraga (Custom)</option>
-        <option value="q">Hậu (q)</option>
-        <option value="r">Xe (r)</option>
-        <option value="n">Mã (n)</option>
-        <option value="b">Tượng (b)</option>
-        <option value="p">Tốt (p)</option>
-      </select>
-      <button id="spawnAtSelBtn">Spawn tại ô đang chọn</button>
-      <button class="danger" id="removeAtSelBtn">Xóa quân tại ô</button>
-    </div>
-
-    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
-      <div class="board" id="board"></div>
-      <div class="meta" style="flex:1;min-width:220px">
-        <div>Phòng: <strong id="roomCode">-</strong></div>
-        <div>Vai trò: <strong id="roleText">-</strong></div>
-        <div>Lượt: <strong id="turnText">-</strong></div>
-        <div>Sự kiện: <span id="eventText">-</span></div>
+    <!-- Đăng nhập Email -->
+    <div id="authBox" class="card">
+      <div class="row">
+        <input id="emailInput" type="email" placeholder="Nhập email (vd: ban@gmail.com)" />
+        <input id="nameInput" type="text" placeholder="Tên hiển thị" />
       </div>
+      <div class="row">
+        <button id="btnLogin" class="green" style="flex:1">Đăng nhập Email</button>
+        <button id="btnGuest" class="gray" style="flex:1">Chơi Khách</button>
+      </div>
+    </div>
+
+    <!-- Sảnh phòng 6 ký tự -->
+    <div id="lobbyBox" class="card hidden">
+      <div class="info-bar">
+        <span>👤 <b id="userLabel"></b> <span id="adminBadge" class="badge hidden">👑 ADMIN</span></span>
+        <button id="btnLogout" class="gray" style="padding:4px 8px;font-size:0.75rem">Đăng xuất</button>
+      </div>
+      <div class="row">
+        <button id="btnCreate" class="green">Tạo phòng 6 ký tự</button>
+        <input id="roomCodeInput" type="text" maxlength="6" placeholder="MÃ PHÒNG" style="text-transform:uppercase" />
+        <button id="btnJoin">Vào phòng</button>
+      </div>
+      <div class="msg" id="statusMsg">Chưa vào phòng</div>
+    </div>
+
+    <!-- Admin Panel (Chỉ hiện với duckhangt2@gmail.com) -->
+    <div id="adminPanel" class="card hidden">
+      <div style="font-size:0.85rem;font-weight:700;color:#fde047;margin-bottom:6px">👑 Bảng Admin (chọn 1 ô trên bàn cờ)</div>
+      <div class="row">
+        <select id="spawnColor">
+          <option value="w">Trắng (w)</option>
+          <option value="b">Đen (b)</option>
+        </select>
+        <select id="spawnPiece" style="flex:1">
+          <option value="J">Jotaro (Custom)</option>
+          <option value="M">Mahoraga (Custom)</option>
+          <option value="q">Hậu (Q)</option>
+          <option value="r">Xe (R)</option>
+          <option value="n">Mã (N)</option>
+          <option value="b">Tượng (B)</option>
+          <option value="p">Tốt (P)</option>
+          <option value="k">Vua (K)</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="btnSpawn" class="purple" style="flex:1">Spawn tại ô</button>
+        <button id="btnRemove" class="red" style="flex:1">Xóa quân tại ô</button>
+      </div>
+      <div class="row">
+        <button id="btnTurnW" class="gray" style="flex:1">Lượt Trắng</button>
+        <button id="btnTurnB" class="gray" style="flex:1">Lượt Đen</button>
+        <button id="btnReset" class="red" style="flex:1">Reset bàn</button>
+      </div>
+    </div>
+
+    <!-- Bàn cờ -->
+    <div class="card">
+      <div class="info-bar" style="margin-bottom:8px">
+        <span>Phòng: <b id="roomDisplay">-</b></span>
+        <span>Vai trò: <b id="roleDisplay">-</b></span>
+        <span>Lượt: <b id="turnDisplay">-</b></span>
+      </div>
+      <div id="board" class="board"></div>
     </div>
   </div>
 
-  <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io();
+    const ADMIN_EMAIL = 'duckhangt2@gmail.com';
     const GLYPHS = {
-      w: { k: "♔", q: "♕", r: "♖", b: "♗", n: "♘", p: "♙", jotaro: "🧥", mahoraga: "🛞" },
-      b: { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟", jotaro: "🕶️", mahoraga: "⚔️" },
+      wk: '♔', wq: '♕', wr: '♖', wb: '♗', wn: '♘', wp: '♙',
+      bk: '♚', bq: '♛', br: '♜', bb: '♝', bn: '♞', bp: '♟'
     };
 
-    let state = { code: null, role: "spectator", turn: "w", board: Array.from({ length: 8 }, () => Array(8).fill(null)) };
+    let currentUser = { name: '', email: '', isAdmin: false };
+    let currentRoom = null;
+    let myRole = null;
     let selected = null;
 
     const $ = (id) => document.getElementById(id);
 
+    function setUser(name, email) {
+      currentUser = {
+        name: (name || 'Người chơi').trim(),
+        email: (email || '').trim().toLowerCase(),
+        isAdmin: (email || '').trim().toLowerCase() === ADMIN_EMAIL
+      };
+      localStorage.setItem('cv_user', JSON.stringify(currentUser));
+      $('authBox').classList.add('hidden');
+      $('lobbyBox').classList.remove('hidden');
+      $('userLabel').textContent = currentUser.name + (currentUser.email ? ` (${currentUser.email})` : '');
+      $('adminBadge').classList.toggle('hidden', !currentUser.isAdmin);
+      $('adminPanel').classList.toggle('hidden', !currentUser.isAdmin);
+    }
+
+    const saved = localStorage.getItem('cv_user');
+    if (saved) {
+      try {
+        const u = JSON.parse(saved);
+        if (u && u.name) setUser(u.name, u.email);
+      } catch {}
+    }
+
+    $('btnLogin').onclick = () => {
+      const email = $('emailInput').value.trim();
+      const name = $('nameInput').value.trim() || email.split('@')[0];
+      if (!email || !email.includes('@')) return alert('Nhập đúng định dạng email nhé!');
+      setUser(name, email);
+    };
+
+    $('btnGuest').onclick = () => {
+      const name = $('nameInput').value.trim() || 'Khách_' + Math.floor(Math.random() * 999);
+      setUser(name, '');
+    };
+
+    $('btnLogout').onclick = () => {
+      localStorage.removeItem('cv_user');
+      location.reload();
+    };
+
+    $('btnCreate').onclick = () => {
+      socket.emit('create_room', { name: currentUser.name, email: currentUser.email });
+    };
+
+    $('btnJoin').onclick = () => {
+      const code = $('roomCodeInput').value.trim().toUpperCase();
+      if (!code) return alert('Nhập mã phòng 6 ký tự!');
+      socket.emit('join_room', { code, name: currentUser.name, email: currentUser.email });
+    };
+
+    socket.on('room_joined', ({ code, role, room }) => {
+      currentRoom = room;
+      myRole = role;
+      $('roomDisplay').textContent = code;
+      $('roleDisplay').textContent = role === 'w' ? 'Trắng' : role === 'b' ? 'Đen' : 'Khán giả';
+      $('statusMsg').textContent = `Đã vào phòng ${code} (${role === 'spectator' ? 'Khán giả' : 'Người chơi'})`;
+      renderBoard();
+    });
+
+    socket.on('room_update', (room) => {
+      currentRoom = room;
+      renderBoard();
+    });
+
+    socket.on('error_msg', (msg) => {
+      $('statusMsg').textContent = msg;
+      alert(msg);
+    });
+
     function renderBoard() {
-      const el = $("board");
-      el.innerHTML = "";
+      const boardEl = $('board');
+      boardEl.innerHTML = '';
+      if (!currentRoom) return;
+      $('turnDisplay').textContent = currentRoom.turn === 'w' ? 'Trắng' : 'Đen';
+
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
-          const sq = document.createElement("div");
-          sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
-          if (selected && selected.r === r && selected.c === c) sq.classList.add("sel");
+          const sq = document.createElement('div');
+          sq.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+          if (selected && selected.r === r && selected.c === c) sq.classList.add('selected');
 
-          const piece = state.board[r]?.[c];
+          const piece = currentRoom.board[r][c];
           if (piece) {
-            sq.textContent = GLYPHS[piece.color]?.[piece.type] || piece.type;
-            if (piece.custom) {
-              const b = document.createElement("span");
-              b.className = "badge";
-              b.textContent = piece.type.slice(0, 3).toUpperCase();
-              sq.appendChild(b);
+            if (piece.endsWith('J')) {
+              sq.innerHTML = `<span class="piece-j">${piece[0] === 'w' ? 'W' : 'B'}-JO</span>`;
+            } else if (piece.endsWith('M')) {
+              sq.innerHTML = `<span class="piece-m">${piece[0] === 'w' ? 'W' : 'B'}-MA</span>`;
+            } else {
+              sq.textContent = GLYPHS[piece] || piece;
             }
           }
+
           sq.onclick = () => onSquareClick(r, c);
-          el.appendChild(sq);
+          boardEl.appendChild(sq);
         }
       }
     }
 
     function onSquareClick(r, c) {
+      if (!currentRoom) return;
+      const piece = currentRoom.board[r][c];
+
       if (!selected) {
-        if (state.board[r]?.[c]) selected = { r, c };
-        renderBoard();
+        if (piece) {
+          selected = { r, c };
+          renderBoard();
+        } else if (currentUser.isAdmin) {
+          selected = { r, c };
+          renderBoard();
+        }
         return;
       }
+
       if (selected.r === r && selected.c === c) {
         selected = null;
         renderBoard();
         return;
       }
-      if (state.code) {
-        socket.emit("make_move", { code: state.code, from: selected, to: { r, c } });
+
+      const movingPiece = currentRoom.board[selected.r][selected.c];
+      if (!movingPiece) {
+        selected = { r, c };
+        renderBoard();
+        return;
+      }
+
+      if (myRole !== 'spectator' && (currentRoom.turn === movingPiece[0] || currentUser.isAdmin)) {
+        const isPromo = (movingPiece === 'wp' && r === 0) || (movingPiece === 'bp' && r === 7);
+        socket.emit('make_move', {
+          from: selected,
+          to: { r, c },
+          promotion: isPromo ? 'q' : null
+        });
       }
       selected = null;
       renderBoard();
     }
 
-    $("createBtn").onclick = () => socket.emit("create_room", { name: $("nameInput").value });
-    $("joinBtn").onclick = () => socket.emit("join_room", { code: $("codeInput").value, name: $("nameInput").value });
-
-    $("spawnAtSelBtn").onclick = () => {
-      if (!state.code || !selected) return alert("Chọn 1 ô trên bàn cờ trước.");
-      socket.emit("admin_spawn", {
-        code: state.code,
-        adminKey: $("adminKeyInput").value,
-        r: selected.r,
-        c: selected.c,
-        color: $("spawnColor").value,
-        type: $("spawnType").value,
-      });
+    // Admin actions
+    $('btnSpawn').onclick = () => {
+      if (!selected || !currentRoom) return alert('Chọn 1 ô trên bàn cờ trước!');
+      const pieceCode = $('spawnColor').value + $('spawnPiece').value;
+      socket.emit('admin_spawn', { r: selected.r, c: selected.c, pieceCode, email: currentUser.email });
     };
-
-    $("removeAtSelBtn").onclick = () => {
-      if (!state.code || !selected) return alert("Chọn 1 ô trên bàn cờ trước.");
-      socket.emit("admin_remove", {
-        code: state.code,
-        adminKey: $("adminKeyInput").value,
-        r: selected.r,
-        c: selected.c,
-      });
+    $('btnRemove').onclick = () => {
+      if (!selected || !currentRoom) return alert('Chọn 1 ô trên bàn cờ trước!');
+      socket.emit('admin_remove', { r: selected.r, c: selected.c, email: currentUser.email });
     };
-
-    socket.on("role_assigned", ({ role, code }) => {
-      state.role = role;
-      state.code = code;
-      $("codeInput").value = code;
-      $("roleText").textContent = role;
-      $("roomCode").textContent = code;
-    });
-
-    socket.on("room_state", ({ role, room }) => {
-      if (role) state.role = role;
-      state.code = room.code;
-      state.turn = room.turn;
-      state.board = room.board;
-      $("codeInput").value = room.code;
-      $("roomCode").textContent = room.code;
-      $("roleText").textContent = state.role;
-      $("turnText").textContent = room.turn === "w" ? "Trắng" : "Đen";
-      $("eventText").textContent = room.lastEvent || "-";
-      $("statusText").textContent = `Đã nối (${room.players.length}/2 người chơi, ${room.spectatorsCount} khán giả)`;
-      renderBoard();
-    });
-
-    socket.on("room_error", (msg) => alert(msg));
-    renderBoard();
+    $('btnTurnW').onclick = () => socket.emit('admin_set_turn', { turn: 'w', email: currentUser.email });
+    $('btnTurnB').onclick = () => socket.emit('admin_set_turn', { turn: 'b', email: currentUser.email });
+    $('btnReset').onclick = () => socket.emit('reset_game');
   </script>
 </body>
 </html>
