@@ -132,11 +132,11 @@
       </div>
       <div id="emailForm">
         <div class="row">
-          <input id="authEmail" type="email" placeholder="Email (vd: duckhangt2@gmail.com)" />
-          <input id="authPass" type="password" placeholder="Mật khẩu (tối thiểu 4 ký tự)" />
+          <input id="authEmail" type="email" placeholder="Email (vd: duckhangt2@gmail.com)" autocomplete="off" />
+          <input id="authPass" type="password" placeholder="Mật khẩu (tối thiểu 4 ký tự)" autocomplete="new-password" />
         </div>
         <div class="row" id="regNameRow" style="display:none">
-          <input id="authName" type="text" placeholder="Tên hiển thị" />
+          <input id="authName" type="text" placeholder="Tên hiển thị" autocomplete="off" />
         </div>
         <div class="row">
           <button id="btnAuthSubmit" class="btn-green" style="flex:1" type="button">Đăng nhập</button>
@@ -242,13 +242,13 @@
     </div>
 
     <div id="banCard" class="card hidden">
-      <div style="font-weight:800;color:var(--gold);font-size:0.88rem">🔨 Ban người chơi (phút)</div>
+      <div style="font-weight:800;color:var(--gold);font-size:0.88rem">🔨 Ban / Gỡ ban người chơi</div>
       <div class="row">
         <select id="banSide">
           <option value="b">Ghế Đen (b)</option>
           <option value="w">Ghế Trắng (w)</option>
         </select>
-        <input id="banEmail" type="email" placeholder="Hoặc nhập email bị ban" />
+        <input id="banEmail" type="email" placeholder="Email hoặc sock:id để ban/gỡ ban" />
         <select id="banMinutes">
           <option value="5">5 phút</option>
           <option value="15" selected>15 phút</option>
@@ -261,7 +261,10 @@
       <div class="row">
         <input id="banReason" type="text" placeholder="Lý do ban" value="Vi phạm luật chơi" />
         <button id="btnBan" class="btn-red" type="button">Ban ngay</button>
+        <button id="btnUnban" class="btn-green" type="button">Gỡ ban</button>
+        <button id="btnListBans" class="btn-gray" type="button">DS Ban</button>
       </div>
+      <div id="banList" class="msg" style="color:#fda4af;white-space:pre-line"></div>
       <div id="reportList" class="msg" style="color:#cbd5e1;white-space:pre-line"></div>
     </div>
 
@@ -319,6 +322,17 @@
         .join('\n');
     }
 
+    function renderBans(list) {
+      if (!user || !user.isAdmin) return;
+      if (!list || !list.length) {
+        $('banList').textContent = 'Danh sách ban: trống.';
+        return;
+      }
+      $('banList').textContent = 'Đang ban:\n' + list
+        .map(b => `- ${b.key} (${b.remainingMin ? b.remainingMin + 'p' : 'vĩnh viễn'}): ${b.reason}`)
+        .join('\n');
+    }
+
     function syncModerationUI() {
       $('reportCard').classList.toggle('hidden', mode !== 'online');
       $('banCard').classList.toggle('hidden', !(user && user.isAdmin));
@@ -330,16 +344,18 @@
     }
 
     function loadAccounts() {
-      try { return JSON.parse(localStorage.getItem('cv_accounts_v2') || '{}'); }
+      try { return JSON.parse(localStorage.getItem('cv_accounts_v3') || '{}'); }
       catch { return {}; }
     }
     function saveAccounts(acc) {
-      localStorage.setItem('cv_accounts_v2', JSON.stringify(acc));
+      localStorage.setItem('cv_accounts_v3', JSON.stringify(acc));
     }
 
-    function setActiveUser(u) {
+    function setActiveUser(u, persist = true) {
       user = u;
-      localStorage.setItem('cv_session_v2', JSON.stringify(u));
+      if (persist) {
+        sessionStorage.setItem('cv_session_v3', JSON.stringify(u));
+      }
       $('authCard').classList.add('hidden');
       $('lobbyCard').classList.remove('hidden');
       $('userChip').textContent = u.email || 'Khách';
@@ -348,6 +364,7 @@
       $('adminCard').classList.toggle('hidden', !u.isAdmin);
       syncModerationUI();
       updateStatsLabel();
+      if (u.isAdmin) socket.emit('admin_bans_list', { email: u.email });
       startBotGame();
     }
 
@@ -366,7 +383,7 @@
       else { entry.l++; entry.elo = Math.max(600, entry.elo - 14); }
       saveAccounts(acc);
       user.elo = entry.elo; user.w = entry.w; user.d = entry.d; user.l = entry.l;
-      localStorage.setItem('cv_session_v2', JSON.stringify(user));
+      sessionStorage.setItem('cv_session_v3', JSON.stringify(user));
       updateStatsLabel();
     }
 
@@ -389,21 +406,32 @@
       const pass = $('authPass').value;
       if (!email.includes('@')) return $('authMsg').textContent = 'Email không hợp lệ.';
       if (pass.length < 4) return $('authMsg').textContent = 'Mật khẩu tối thiểu 4 ký tự.';
-      const passHash = await sha256(email + ':' + pass);
       const acc = loadAccounts();
 
       if (authTab === 'register') {
-        if (acc[email]) return $('authMsg').textContent = 'Email này đã đăng ký.';
+        if (acc[email]) return $('authMsg').textContent = 'Email này đã tồn tại, hãy đăng nhập.';
+        const salt = crypto.randomUUID ? crypto.randomUUID() : (Date.now() + ':' + Math.random());
+        const passHash = await sha256(`${salt}|${email}|${pass}`);
         const name = ($('authName').value.trim() || email.split('@')[0]);
-        acc[email] = { email, name, passHash, elo: 1200, w: 0, d: 0, l: 0 };
+        acc[email] = { email, name, salt, passHash, elo: 1200, w: 0, d: 0, l: 0 };
         saveAccounts(acc);
-        setActiveUser({ ...acc[email], isAdmin: email === ADMIN_EMAIL });
+        setActiveUser({ email, name, elo: 1200, w: 0, d: 0, l: 0, isAdmin: email === ADMIN_EMAIL });
       } else {
         const entry = acc[email];
-        if (!entry) return $('authMsg').textContent = 'Chưa có tài khoản, hãy bấm Đăng ký.';
-        if (entry.passHash !== passHash) return $('authMsg').textContent = 'Sai mật khẩu.';
-        setActiveUser({ ...entry, isAdmin: email === ADMIN_EMAIL });
+        if (!entry || !entry.salt) return $('authMsg').textContent = 'Sai email hoặc tài khoản chưa đăng ký.';
+        const passHash = await sha256(`${entry.salt}|${email}|${pass}`);
+        if (entry.passHash !== passHash) return $('authMsg').textContent = 'Sai email hoặc mật khẩu.';
+        setActiveUser({
+          email: entry.email,
+          name: entry.name,
+          elo: entry.elo,
+          w: entry.w,
+          d: entry.d,
+          l: entry.l,
+          isAdmin: email === ADMIN_EMAIL
+        });
       }
+      $('authPass').value = '';
     };
 
     $('btnGuestGo').onclick = () => {
@@ -412,6 +440,7 @@
     };
 
     $('btnLogout').onclick = () => {
+      sessionStorage.removeItem('cv_session_v3');
       localStorage.removeItem('cv_session_v2');
       location.reload();
     };
@@ -497,6 +526,10 @@
       renderReports(list);
     });
 
+    socket.on('bans_update', (list) => {
+      renderBans(list);
+    });
+
     socket.on('banned_notice', (ban) => {
       const timeText = ban.remainingMin ? `còn ${ban.remainingMin} phút` : 'vĩnh viễn';
       const txt = `⛔ Tài khoản bị ban (${timeText}). Lý do: ${ban.reason}`;
@@ -524,13 +557,32 @@
       if (!user || !user.isAdmin) return;
       const rawMin = $('banMinutes').value;
       const minutes = rawMin === 'perm' ? null : Number(rawMin);
+      const rawTarget = $('banEmail').value.trim();
+      const isSock = rawTarget.startsWith('sock:');
       socket.emit('admin_ban', {
-        targetSide: $('banSide').value,
-        targetEmail: $('banEmail').value.trim().toLowerCase(),
+        targetSide: rawTarget ? '' : $('banSide').value,
+        targetEmail: isSock ? '' : rawTarget.toLowerCase(),
         minutes,
         reason: $('banReason').value.trim() || 'Vi phạm luật chơi',
         email: user.email
       });
+    };
+
+    $('btnUnban').onclick = () => {
+      if (!user || !user.isAdmin) return;
+      const raw = $('banEmail').value.trim();
+      if (!raw) return alert('Nhập email hoặc sock:... cần gỡ ban.');
+      const isSock = raw.startsWith('sock:') || (raw.length >= 16 && !raw.includes('@'));
+      socket.emit('admin_unban', {
+        targetEmail: isSock ? '' : raw.toLowerCase(),
+        targetSocketId: isSock ? raw : '',
+        email: user.email
+      });
+    };
+
+    $('btnListBans').onclick = () => {
+      if (!user || !user.isAdmin) return;
+      socket.emit('admin_bans_list', { email: user.email });
     };
 
     function pieceSvg(code) {
@@ -823,11 +875,11 @@
       renderBoard();
     };
 
-    const savedSess = localStorage.getItem('cv_session_v2');
+    const savedSess = sessionStorage.getItem('cv_session_v3');
     if (savedSess) {
       try {
         const u = JSON.parse(savedSess);
-        if (u && u.name) setActiveUser(u);
+        if (u && u.name) setActiveUser(u, false);
       } catch {}
     }
     syncModerationUI();
