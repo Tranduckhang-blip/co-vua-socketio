@@ -3,115 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cờ Vua Online — Socket.IO</title>
+  <title>Cờ Vua Online</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
     :root {
-      --bg: #0b1120;
-      --card: #111b30;
-      --card2: #182542;
-      --border: #2b3d63;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --gold: #facc15;
-      --green: #16a34a;
-      --red: #dc2626;
-      --purple: #7c3aed;
-      --light-sq: #f0d9b5;
-      --dark-sq: #b58863;
+      --bg:#0b1120; --card:#111b30; --card2:#182542; --border:#2b3d63;
+      --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --gold:#facc15;
+      --green:#16a34a; --red:#dc2626; --purple:#7c3aed;
+      --light-sq:#f0d9b5; --dark-sq:#b58863;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; justify-content: center; padding: 12px; }
-    .app { width: 100%; max-width: 540px; display: flex; flex-direction: column; gap: 10px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
-    .header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    h1 { font-size: 1.15rem; color: var(--accent); }
-    .muted { color: var(--muted); font-size: 0.8rem; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-    input, select, button {
-      padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--text); font-size: 0.9rem;
-    }
-    input { flex: 1; min-width: 130px; }
-    button { background: #2563eb; border: none; font-weight: 700; cursor: pointer; }
-    button:active { transform: scale(0.98); }
-    .btn-green { background: var(--green); }
-    .btn-red { background: var(--red); }
-    .btn-purple { background: var(--purple); }
-    .btn-gold { background: var(--gold); color: #0b1120; }
-    .btn-gray { background: #334155; }
-    .badge-admin {
-      background: var(--gold); color: #0b1120; font-size: 0.72rem; font-weight: 800;
-      padding: 2px 8px; border-radius: 999px;
-    }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-    .tab { background: var(--card2); border: 1px solid var(--border); color: var(--muted); }
-    .tab.active { background: #1d4ed8; color: #fff; border-color: #60a5fa; }
-    .hidden { display: none !important; }
-    .stats { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 0.83rem; color: #cbd5e1; margin-bottom: 8px; }
-    .msg { font-size: 0.82rem; color: var(--gold); min-height: 18px; margin-top: 6px; }
-
-    .board-wrap { position: relative; }
-    .board {
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      width: 100%;
-      aspect-ratio: 1;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 3px solid #334155;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-      user-select: none;
-      touch-action: manipulation;
-    }
-    .sq {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      cursor: pointer;
-    }
-    .sq.light { background: var(--light-sq); }
-    .sq.dark  { background: var(--dark-sq); }
-    .sq.sel   { box-shadow: inset 0 0 0 3px #22d3ee; background-color: rgba(34, 211, 238, 0.22); }
-    .sq.hint::after {
-      content: ""; width: 28%; height: 28%; border-radius: 50%;
-      background: rgba(16, 185, 129, 0.75); pointer-events: none;
-    }
-    .sq.cap::after {
-      content: ""; position: absolute; width: 84%; height: 84%; border-radius: 50%;
-      border: 3px solid rgba(239, 68, 68, 0.88); pointer-events: none;
-    }
-    .piece-svg {
-      width: 92%;
-      height: 92%;
-      pointer-events: none;
-      transition: transform 0.12s ease;
-    }
-    .sq:active .piece-svg { transform: scale(1.08); }
-    .custom-chip {
-      width: 86%; height: 86%; border-radius: 10px; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; font-weight: 900; line-height: 1;
-      pointer-events: none; border: 2px solid;
-    }
-    .chip-j { background: linear-gradient(135deg, #3b0764, #1e1b4b); color: #fde047; border-color: #facc15; }
-    .chip-m { background: linear-gradient(135deg, #f8fafc, #cbd5e1); color: #0f172a; border-color: #dc2626; }
-    .chip-code { font-size: clamp(10px, 2.8vw, 14px); }
-    .chip-sub { font-size: clamp(8px, 2vw, 10px); opacity: 0.9; margin-top: 2px; }
-
-    .fx-banner {
-      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: rgba(2, 6, 23, 0.72); color: #fde047; font-weight: 900; font-size: 1.3rem;
-      letter-spacing: 1px; border-radius: 12px; pointer-events: none; z-index: 5;
-      animation: fadeFx 1.1s ease forwards;
-    }
-    @keyframes fadeFx {
-      0% { opacity: 0; transform: scale(0.92); }
-      20% { opacity: 1; transform: scale(1); }
-      80% { opacity: 1; }
-      100% { opacity: 0; transform: scale(1.04); }
-    }
+    *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
+    body{background:var(--bg);color:var(--text);min-height:100vh;display:flex;justify-content:center;padding:12px}
+    .app{width:100%;max-width:540px;display:flex;flex-direction:column;gap:10px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px}
+    .header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+    h1{font-size:1.15rem;color:var(--accent)}
+    .muted{color:var(--muted);font-size:.8rem}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+    input,select,button{padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.9rem}
+    input{flex:1;min-width:130px}
+    button{background:#2563eb;border:none;font-weight:700;cursor:pointer}
+    button:active{transform:scale(.98)}
+    .btn-green{background:var(--green)} .btn-red{background:var(--red)}
+    .btn-purple{background:var(--purple)} .btn-gold{background:var(--gold);color:#0b1120}
+    .btn-gray{background:#334155}
+    .badge-admin{background:var(--gold);color:#0b1120;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:999px}
+    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+    .tab{background:var(--card2);border:1px solid var(--border);color:var(--muted)}
+    .tab.active{background:#1d4ed8;color:#fff;border-color:#60a5fa}
+    .hidden{display:none!important}
+    .stats{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.83rem;color:#cbd5e1;margin-bottom:8px}
+    .msg{font-size:.82rem;color:var(--gold);min-height:18px;margin-top:6px}
+    .board-wrap{position:relative}
+    .board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;border:3px solid #334155;user-select:none;touch-action:manipulation}
+    .sq{display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer}
+    .sq.light{background:var(--light-sq)} .sq.dark{background:var(--dark-sq)}
+    .sq.sel{box-shadow:inset 0 0 0 3px #22d3ee;background-color:rgba(34,211,238,.22)}
+    .sq.hint::after{content:"";width:28%;height:28%;border-radius:50%;background:rgba(16,185,129,.75);pointer-events:none}
+    .sq.cap::after{content:"";position:absolute;width:84%;height:84%;border-radius:50%;border:3px solid rgba(239,68,68,.88);pointer-events:none}
+    .piece-svg{width:92%;height:92%;pointer-events:none}
+    .custom-chip{width:86%;height:86%;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;line-height:1;pointer-events:none;border:2px solid}
+    .chip-j{background:linear-gradient(135deg,#3b0764,#1e1b4b);color:#fde047;border-color:#facc15}
+    .chip-m{background:linear-gradient(135deg,#f8fafc,#cbd5e1);color:#0f172a;border-color:#dc2626}
+    .chip-code{font-size:clamp(10px,2.8vw,14px)} .chip-sub{font-size:clamp(8px,2vw,10px);opacity:.9;margin-top:2px}
+    .fx-banner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.72);color:#fde047;font-weight:900;font-size:1.3rem;border-radius:12px;pointer-events:none;z-index:5}
   </style>
 </head>
 <body>
@@ -119,7 +54,7 @@
     <div class="card header">
       <div>
         <h1>♔ Cờ Vua Online</h1>
-        <div class="muted">Socket.IO • Không PeerJS • Staunton SVG</div>
+        <div class="muted">Server Auth • Socket.IO</div>
       </div>
       <div id="userChip" class="muted">Chưa đăng nhập</div>
     </div>
@@ -132,8 +67,8 @@
       </div>
       <div id="emailForm">
         <div class="row">
-          <input id="authEmail" type="email" placeholder="Email (vd: duckhangt2@gmail.com)" autocomplete="off" />
-          <input id="authPass" type="password" placeholder="Mật khẩu (tối thiểu 4 ký tự)" autocomplete="new-password" />
+          <input id="authEmail" type="email" placeholder="Email" autocomplete="off" />
+          <input id="authPass" type="password" placeholder="Mật khẩu" autocomplete="new-password" />
         </div>
         <div class="row" id="regNameRow" style="display:none">
           <input id="authName" type="text" placeholder="Tên hiển thị" autocomplete="off" />
@@ -174,8 +109,8 @@
           <option value="impossible">Bot Bất Khả Thi</option>
         </select>
         <select id="botSide">
-          <option value="w">Bạn cầm Trắng</option>
-          <option value="b">Bạn cầm Đen</option>
+          <option value="w">Cầm Trắng</option>
+          <option value="b">Cầm Đen</option>
         </select>
         <button id="btnStartBot" class="btn-green" type="button">Bắt đầu</button>
       </div>
@@ -191,26 +126,17 @@
       <div id="panelLocal" class="row hidden">
         <button id="btnStartLocal" class="btn-green" style="flex:1" type="button">Ván 2 người cùng máy</button>
       </div>
-
       <div id="lobbyMsg" class="msg"></div>
     </div>
 
     <div id="adminCard" class="card hidden">
-      <div style="font-weight:800;color:var(--gold);font-size:0.88rem">👑 Bảng Admin (chọn 1 ô trên bàn cờ)</div>
+      <div style="font-weight:800;color:var(--gold);font-size:.88rem">👑 Bảng Admin (chọn 1 ô trên bàn cờ)</div>
       <div class="row">
-        <select id="admColor">
-          <option value="w">Trắng (w)</option>
-          <option value="b">Đen (b)</option>
-        </select>
+        <select id="admColor"><option value="w">Trắng</option><option value="b">Đen</option></select>
         <select id="admPiece" style="flex:1">
-          <option value="J">Jotaro (Stop Time)</option>
-          <option value="M">Mahoraga (Adapt)</option>
-          <option value="q">Hậu</option>
-          <option value="r">Xe</option>
-          <option value="n">Mã</option>
-          <option value="b">Tượng</option>
-          <option value="p">Tốt</option>
-          <option value="k">Vua</option>
+          <option value="J">Jotaro</option><option value="M">Mahoraga</option>
+          <option value="q">Hậu</option><option value="r">Xe</option><option value="n">Mã</option>
+          <option value="b">Tượng</option><option value="p">Tốt</option><option value="k">Vua</option>
         </select>
       </div>
       <div class="row">
@@ -226,41 +152,31 @@
     </div>
 
     <div id="reportCard" class="card hidden">
-      <div style="font-weight:800;color:#fca5a5;font-size:0.88rem">🚩 Tố cáo người chơi trong phòng</div>
+      <div style="font-weight:800;color:#fca5a5;font-size:.88rem">🚩 Tố cáo</div>
       <div class="row">
-        <select id="repTarget">
-          <option value="b">Phe Đen (b)</option>
-          <option value="w">Phe Trắng (w)</option>
-        </select>
+        <select id="repTarget"><option value="b">Đen</option><option value="w">Trắng</option></select>
         <select id="repReason" style="flex:1">
           <option value="Phá game / AFK">Phá game / AFK</option>
           <option value="Gian lận / Lạm dụng">Gian lận / Lạm dụng</option>
           <option value="Ngôn từ không phù hợp">Ngôn từ không phù hợp</option>
         </select>
-        <button id="btnReport" class="btn-red" type="button">Gửi tố cáo</button>
+        <button id="btnReport" class="btn-red" type="button">Gửi</button>
       </div>
     </div>
 
     <div id="banCard" class="card hidden">
-      <div style="font-weight:800;color:var(--gold);font-size:0.88rem">🔨 Ban / Gỡ ban người chơi</div>
+      <div style="font-weight:800;color:var(--gold);font-size:.88rem">🔨 Ban / Gỡ ban</div>
       <div class="row">
-        <select id="banSide">
-          <option value="b">Ghế Đen (b)</option>
-          <option value="w">Ghế Trắng (w)</option>
-        </select>
-        <input id="banEmail" type="email" placeholder="Email hoặc sock:id để ban/gỡ ban" />
+        <select id="banSide"><option value="b">Ghế Đen</option><option value="w">Ghế Trắng</option></select>
+        <input id="banEmail" type="text" placeholder="Email hoặc sock:id" />
         <select id="banMinutes">
-          <option value="5">5 phút</option>
-          <option value="15" selected>15 phút</option>
-          <option value="30">30 phút</option>
-          <option value="60">60 phút</option>
-          <option value="1440">1 ngày (1440p)</option>
-          <option value="perm">Vĩnh viễn</option>
+          <option value="5">5 phút</option><option value="15" selected>15 phút</option>
+          <option value="60">60 phút</option><option value="perm">Vĩnh viễn</option>
         </select>
       </div>
       <div class="row">
-        <input id="banReason" type="text" placeholder="Lý do ban" value="Vi phạm luật chơi" />
-        <button id="btnBan" class="btn-red" type="button">Ban ngay</button>
+        <input id="banReason" type="text" placeholder="Lý do" value="Vi phạm luật chơi" />
+        <button id="btnBan" class="btn-red" type="button">Ban</button>
         <button id="btnUnban" class="btn-green" type="button">Gỡ ban</button>
         <button id="btnListBans" class="btn-gray" type="button">DS Ban</button>
       </div>
@@ -283,9 +199,8 @@
   </div>
 
   <script>
-    const ADMIN_EMAIL = 'duckhangt2@gmail.com';
     const socket = io();
-
+    const $ = (id) => document.getElementById(id);
     const INITIAL_BOARD = () => [
       ['br','bn','bb','bq','bk','bb','bn','br'],
       ['bp','bp','bp','bp','bp','bp','bp','bp'],
@@ -296,100 +211,32 @@
       ['wp','wp','wp','wp','wp','wp','wp','wp'],
       ['wr','wn','wb','wq','wk','wb','wn','wr']
     ];
+    const PIECE_VALUES = { p:100, n:320, b:330, r:500, q:900, k:20000, J:1200, M:1300 };
 
-    const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000, J: 1200, M: 1300 };
+    let authTab = 'login', user = null, mode = 'bot', botLevel = 'easy', botSide = 'w';
+    let onlineRole = null, roomCode = null, board = INITIAL_BOARD(), turn = 'w';
+    let selected = null, legalTargets = [], gameOver = false;
 
-    let authTab = 'login';
-    let user = null;
-    let mode = 'bot';
-    let botLevel = 'easy';
-    let botSide = 'w';
-    let onlineRole = null;
-    let roomCode = null;
-    let board = INITIAL_BOARD();
-    let turn = 'w';
-    let selected = null;
-    let legalTargets = [];
-    let gameOver = false;
-
-    const $ = (id) => document.getElementById(id);
-
-    function renderReports(list) {
-      if (!user || !user.isAdmin) return;
-      $('reportList').textContent = (list || [])
-        .slice(0, 8)
-        .map(r => `[${r.roomCode}] ${r.targetName} bị tố cáo: ${r.reason} (bởi ${r.reporterEmail})`)
-        .join('\n');
-    }
-
-    function renderBans(list) {
-      if (!user || !user.isAdmin) return;
-      if (!list || !list.length) {
-        $('banList').textContent = 'Danh sách ban: trống.';
-        return;
-      }
-      $('banList').textContent = 'Đang ban:\n' + list
-        .map(b => `- ${b.key} (${b.remainingMin ? b.remainingMin + 'p' : 'vĩnh viễn'}): ${b.reason}`)
-        .join('\n');
-    }
-
-    function syncModerationUI() {
+    function syncModUI() {
       $('reportCard').classList.toggle('hidden', mode !== 'online');
       $('banCard').classList.toggle('hidden', !(user && user.isAdmin));
     }
 
-    async function sha256(str) {
-      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
-    function loadAccounts() {
-      try { return JSON.parse(localStorage.getItem('cv_accounts_v3') || '{}'); }
-      catch { return {}; }
-    }
-    function saveAccounts(acc) {
-      localStorage.setItem('cv_accounts_v3', JSON.stringify(acc));
-    }
-
     function setActiveUser(u, persist = true) {
       user = u;
-      if (persist) {
-        sessionStorage.setItem('cv_session_v3', JSON.stringify(u));
-      }
+      if (persist) sessionStorage.setItem('cv_session_v4', JSON.stringify(u));
       $('authCard').classList.add('hidden');
       $('lobbyCard').classList.remove('hidden');
       $('userChip').textContent = u.email || 'Khách';
       $('lblUser').textContent = u.name;
       $('lblAdmin').classList.toggle('hidden', !u.isAdmin);
       $('adminCard').classList.toggle('hidden', !u.isAdmin);
-      syncModerationUI();
-      updateStatsLabel();
+      $('lblStats').textContent = `Elo: ${u.elo || 1200} • W/D/L: ${u.w || 0}/${u.d || 0}/${u.l || 0}`;
+      syncModUI();
       if (u.isAdmin) socket.emit('admin_bans_list', { email: u.email });
       startBotGame();
     }
 
-    function updateStatsLabel() {
-      if (!user) return;
-      $('lblStats').textContent = `Elo: ${user.elo} • W/D/L: ${user.w}/${user.d}/${user.l}`;
-    }
-
-    function recordResult(result) {
-      if (!user || !user.email) return;
-      const acc = loadAccounts();
-      const entry = acc[user.email];
-      if (!entry) return;
-      if (result === 'w') { entry.w++; entry.elo += 16; }
-      else if (result === 'd') { entry.d++; }
-      else { entry.l++; entry.elo = Math.max(600, entry.elo - 14); }
-      saveAccounts(acc);
-      user.elo = entry.elo; user.w = entry.w; user.d = entry.d; user.l = entry.l;
-      sessionStorage.setItem('cv_session_v3', JSON.stringify(user));
-      updateStatsLabel();
-    }
-
-    $('tabLogin').onclick = () => { authTab = 'login'; setAuthTab(); };
-    $('tabRegister').onclick = () => { authTab = 'register'; setAuthTab(); };
-    $('tabGuest').onclick = () => { authTab = 'guest'; setAuthTab(); };
     function setAuthTab() {
       $('tabLogin').classList.toggle('active', authTab === 'login');
       $('tabRegister').classList.toggle('active', authTab === 'register');
@@ -400,48 +247,39 @@
       $('btnAuthSubmit').textContent = authTab === 'register' ? 'Tạo tài khoản' : 'Đăng nhập';
       $('authMsg').textContent = '';
     }
+    $('tabLogin').onclick = () => { authTab = 'login'; setAuthTab(); };
+    $('tabRegister').onclick = () => { authTab = 'register'; setAuthTab(); };
+    $('tabGuest').onclick = () => { authTab = 'guest'; setAuthTab(); };
 
     $('btnAuthSubmit').onclick = async () => {
       const email = $('authEmail').value.trim().toLowerCase();
-      const pass = $('authPass').value;
-      if (!email.includes('@')) return $('authMsg').textContent = 'Email không hợp lệ.';
-      if (pass.length < 4) return $('authMsg').textContent = 'Mật khẩu tối thiểu 4 ký tự.';
-      const acc = loadAccounts();
+      const password = $('authPass').value;
+      const name = $('authName').value.trim();
+      const url = authTab === 'register' ? '/api/register' : '/api/login';
 
-      if (authTab === 'register') {
-        if (acc[email]) return $('authMsg').textContent = 'Email này đã tồn tại, hãy đăng nhập.';
-        const salt = crypto.randomUUID ? crypto.randomUUID() : (Date.now() + ':' + Math.random());
-        const passHash = await sha256(`${salt}|${email}|${pass}`);
-        const name = ($('authName').value.trim() || email.split('@')[0]);
-        acc[email] = { email, name, salt, passHash, elo: 1200, w: 0, d: 0, l: 0 };
-        saveAccounts(acc);
-        setActiveUser({ email, name, elo: 1200, w: 0, d: 0, l: 0, isAdmin: email === ADMIN_EMAIL });
-      } else {
-        const entry = acc[email];
-        if (!entry || !entry.salt) return $('authMsg').textContent = 'Sai email hoặc tài khoản chưa đăng ký.';
-        const passHash = await sha256(`${entry.salt}|${email}|${pass}`);
-        if (entry.passHash !== passHash) return $('authMsg').textContent = 'Sai email hoặc mật khẩu.';
-        setActiveUser({
-          email: entry.email,
-          name: entry.name,
-          elo: entry.elo,
-          w: entry.w,
-          d: entry.d,
-          l: entry.l,
-          isAdmin: email === ADMIN_EMAIL
+      $('authMsg').textContent = 'Đang xử lý...';
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, name })
         });
+        const data = await res.json();
+        if (!res.ok) return $('authMsg').textContent = data.error || 'Thất bại.';
+        $('authPass').value = '';
+        setActiveUser(data.user);
+      } catch {
+        $('authMsg').textContent = 'Không kết nối được server.';
       }
-      $('authPass').value = '';
     };
 
     $('btnGuestGo').onclick = () => {
-      const name = ($('guestName').value.trim() || 'Khách_' + Math.floor(Math.random() * 900 + 100));
+      const name = $('guestName').value.trim() || 'Khách_' + Math.floor(Math.random() * 900 + 100);
       setActiveUser({ email: '', name, isAdmin: false, elo: 1000, w: 0, d: 0, l: 0 });
     };
 
     $('btnLogout').onclick = () => {
-      sessionStorage.removeItem('cv_session_v3');
-      localStorage.removeItem('cv_session_v2');
+      sessionStorage.removeItem('cv_session_v4');
       location.reload();
     };
 
@@ -453,45 +291,35 @@
       $('panelBot').classList.toggle('hidden', m !== 'bot');
       $('panelOnline').classList.toggle('hidden', m !== 'online');
       $('panelLocal').classList.toggle('hidden', m !== 'local');
-      syncModerationUI();
+      syncModUI();
     }
     $('modeBot').onclick = () => { setModeTab('bot'); startBotGame(); };
-    $('modeOnline').onclick = () => { setModeTab('online'); };
+    $('modeOnline').onclick = () => setModeTab('online');
     $('modeLocal').onclick = () => { setModeTab('local'); startLocalGame(); };
 
     function startBotGame() {
-      mode = 'bot';
-      botLevel = $('botLevel').value;
-      botSide = $('botSide').value;
-      roomCode = null; onlineRole = null;
-      board = INITIAL_BOARD(); turn = 'w';
+      mode = 'bot'; botLevel = $('botLevel').value; botSide = $('botSide').value;
+      roomCode = null; onlineRole = null; board = INITIAL_BOARD(); turn = 'w';
       selected = null; legalTargets = []; gameOver = false;
       $('lblMode').textContent = `Bot (${$('botLevel').selectedOptions[0].text})`;
       $('lblRoom').textContent = 'Local';
       $('gameMsg').textContent = botSide === 'w' ? 'Lượt Trắng (bạn)' : 'Bot đang đi...';
-      syncModerationUI();
-      renderBoard();
-      if (botSide === 'b') setTimeout(runBotTurn, 350);
+      syncModUI(); renderBoard();
+      if (botSide === 'b') setTimeout(runBotTurn, 300);
     }
 
     function startLocalGame() {
-      mode = 'local';
-      roomCode = null; onlineRole = null;
-      board = INITIAL_BOARD(); turn = 'w';
+      mode = 'local'; roomCode = null; onlineRole = null; board = INITIAL_BOARD(); turn = 'w';
       selected = null; legalTargets = []; gameOver = false;
-      $('lblMode').textContent = '2 Người';
-      $('lblRoom').textContent = 'Local';
+      $('lblMode').textContent = '2 Người'; $('lblRoom').textContent = 'Local';
       $('gameMsg').textContent = 'Ván mới — Lượt Trắng';
-      syncModerationUI();
-      renderBoard();
+      syncModUI(); renderBoard();
     }
 
     $('btnStartBot').onclick = startBotGame;
     $('btnStartLocal').onclick = startLocalGame;
 
-    $('btnCreateRoom').onclick = () => {
-      socket.emit('create_room', { name: user.name, email: user.email });
-    };
+    $('btnCreateRoom').onclick = () => socket.emit('create_room', { name: user.name, email: user.email });
     $('btnJoinRoom').onclick = () => {
       const code = $('roomCodeInput').value.trim().toUpperCase();
       if (!code) return $('lobbyMsg').textContent = 'Nhập mã phòng 6 ký tự.';
@@ -499,391 +327,201 @@
     };
 
     socket.on('room_joined', ({ code, role, room }) => {
-      mode = 'online';
-      roomCode = code;
-      onlineRole = role;
-      board = room.board;
-      turn = room.turn;
-      selected = null; legalTargets = []; gameOver = false;
-      $('lblMode').textContent = 'Online';
-      $('lblRoom').textContent = code;
-      $('lobbyMsg').textContent = `Đã vào phòng ${code} (${role === 'w' ? 'Trắng' : role === 'b' ? 'Đen' : 'Khán giả'})`;
-      syncModerationUI();
-      renderReports(room.reports);
-      renderBoard();
+      mode = 'online'; roomCode = code; onlineRole = role;
+      board = room.board; turn = room.turn; selected = null; legalTargets = []; gameOver = false;
+      $('lblMode').textContent = 'Online'; $('lblRoom').textContent = code;
+      $('lobbyMsg').textContent = `Vào phòng ${code} (${role === 'w' ? 'Trắng' : role === 'b' ? 'Đen' : 'Khán giả'})`;
+      syncModUI(); renderReports(room.reports); renderBoard();
     });
 
     socket.on('room_update', (room) => {
       if (mode !== 'online') return;
-      board = room.board;
-      turn = room.turn;
-      selected = null; legalTargets = [];
-      renderReports(room.reports);
-      renderBoard();
+      board = room.board; turn = room.turn; selected = null; legalTargets = [];
+      renderReports(room.reports); renderBoard();
     });
 
-    socket.on('reports_update', (list) => {
-      renderReports(list);
-    });
-
-    socket.on('bans_update', (list) => {
-      renderBans(list);
-    });
-
+    socket.on('reports_update', renderReports);
+    socket.on('bans_update', renderBans);
     socket.on('banned_notice', (ban) => {
-      const timeText = ban.remainingMin ? `còn ${ban.remainingMin} phút` : 'vĩnh viễn';
-      const txt = `⛔ Tài khoản bị ban (${timeText}). Lý do: ${ban.reason}`;
-      $('gameMsg').textContent = txt;
-      $('lobbyMsg').textContent = txt;
-      gameOver = true;
-      alert(txt);
+      const txt = `⛔ Bị ban (${ban.remainingMin ? 'còn ' + ban.remainingMin + ' phút' : 'vĩnh viễn'}): ${ban.reason}`;
+      $('gameMsg').textContent = txt; $('lobbyMsg').textContent = txt; gameOver = true; alert(txt);
     });
+    socket.on('error_msg', (m) => { $('lobbyMsg').textContent = m; $('gameMsg').textContent = m; });
 
-    socket.on('error_msg', (m) => {
-      $('lobbyMsg').textContent = m;
-      $('gameMsg').textContent = m;
-    });
+    function renderReports(list) {
+      if (!user || !user.isAdmin) return;
+      $('reportList').textContent = (list || []).slice(0, 8)
+        .map(r => `[${r.roomCode}] ${r.targetName}: ${r.reason} (bởi ${r.reporterEmail})`).join('\n');
+    }
+    function renderBans(list) {
+      if (!user || !user.isAdmin) return;
+      $('banList').textContent = !list?.length ? 'Danh sách ban: trống.' :
+        'Đang ban:\n' + list.map(b => `- ${b.key} (${b.remainingMin ? b.remainingMin + 'p' : 'vĩnh viễn'}): ${b.reason}`).join('\n');
+    }
 
     $('btnReport').onclick = () => {
       if (mode !== 'online') return alert('Chỉ dùng trong phòng Online.');
-      socket.emit('report_player', {
-        targetSide: $('repTarget').value,
-        reason: $('repReason').value,
-        email: user?.email || ''
-      });
+      socket.emit('report_player', { targetSide: $('repTarget').value, reason: $('repReason').value, email: user?.email || '' });
     };
-
     $('btnBan').onclick = () => {
-      if (!user || !user.isAdmin) return;
+      if (!user?.isAdmin) return;
       const rawMin = $('banMinutes').value;
-      const minutes = rawMin === 'perm' ? null : Number(rawMin);
       const rawTarget = $('banEmail').value.trim();
       const isSock = rawTarget.startsWith('sock:');
       socket.emit('admin_ban', {
         targetSide: rawTarget ? '' : $('banSide').value,
         targetEmail: isSock ? '' : rawTarget.toLowerCase(),
-        minutes,
+        minutes: rawMin === 'perm' ? null : Number(rawMin),
         reason: $('banReason').value.trim() || 'Vi phạm luật chơi',
         email: user.email
       });
     };
-
     $('btnUnban').onclick = () => {
-      if (!user || !user.isAdmin) return;
+      if (!user?.isAdmin) return;
       const raw = $('banEmail').value.trim();
       if (!raw) return alert('Nhập email hoặc sock:... cần gỡ ban.');
       const isSock = raw.startsWith('sock:') || (raw.length >= 16 && !raw.includes('@'));
-      socket.emit('admin_unban', {
-        targetEmail: isSock ? '' : raw.toLowerCase(),
-        targetSocketId: isSock ? raw : '',
-        email: user.email
-      });
+      socket.emit('admin_unban', { targetEmail: isSock ? '' : raw.toLowerCase(), targetSocketId: isSock ? raw : '', email: user.email });
     };
-
-    $('btnListBans').onclick = () => {
-      if (!user || !user.isAdmin) return;
-      socket.emit('admin_bans_list', { email: user.email });
-    };
+    $('btnListBans').onclick = () => user?.isAdmin && socket.emit('admin_bans_list', { email: user.email });
 
     function pieceSvg(code) {
-      const color = code[0];
-      const type = code[1];
-
-      if (type === 'J') {
-        return `
-          <div class="custom-chip chip-j" style="box-shadow:0 4px 12px rgba(124,58,237,.55)">
-            <span class="chip-code">${color === 'w' ? 'W' : 'B'}-JO</span>
-            <span class="chip-sub">STAR</span>
-          </div>`;
-      }
-      if (type === 'M') {
-        return `
-          <div class="custom-chip chip-m" style="box-shadow:0 4px 12px rgba(220,38,38,.45)">
-            <span class="chip-code">${color === 'w' ? 'W' : 'B'}-MA</span>
-            <span class="chip-sub">ADAPT</span>
-          </div>`;
-      }
-
-      const isW = color === 'w';
-      const fill = isW ? '#fffdf7' : '#1f2937';
-      const stroke = isW ? '#1e293b' : '#f8fafc';
-      const shadow = isW
-        ? 'drop-shadow(0 2px 1.5px rgba(15,23,42,.55))'
-        : 'drop-shadow(0 2px 1.5px rgba(0,0,0,.65))';
-
+      const color = code[0], type = code[1];
+      if (type === 'J') return `<div class="custom-chip chip-j"><span class="chip-code">${color==='w'?'W':'B'}-JO</span><span class="chip-sub">STAR</span></div>`;
+      if (type === 'M') return `<div class="custom-chip chip-m"><span class="chip-code">${color==='w'?'W':'B'}-MA</span><span class="chip-sub">ADAPT</span></div>`;
+      const isW = color === 'w', fill = isW ? '#fffdf7' : '#1f2937', stroke = isW ? '#1e293b' : '#f8fafc';
       const base = `<rect x="13" y="52" width="38" height="6" rx="3"/>`;
       const shapes = {
         p: `${base}<path d="M21 52c2-7 5-11 7-15-3-2-5-5-5-9a9 9 0 0 1 18 0c0 4-2 7-5 9 2 4 5 8 7 15H21z"/>`,
-        r: `${base}<path d="M18 52V31l4-4V14h5v5h4v-5h2v5h4v-5h5v13l4 4v21H18z"/><path d="M23 31h18" fill="none"/>`,
-        n: `${base}<path d="M20 52c1-11 3-18 9-24l-5-2 2-7 7-6 4 2 2-4 5 3 4 9c3 7 1 17-5 24l3 9H20z"/><circle cx="33" cy="21" r="2" fill="${stroke}" stroke="none"/>`,
-        b: `${base}<path d="M22 52c1-6 4-10 6-14-5-4-7-10-4-17l8-9 8 9c3 7 1 13-4 17 2 4 5 8 6 14H22z"/><path d="M28 24l8 8" fill="none"/>`,
-        q: `${base}<path d="M17 52l-3-27 9 8 5-17 4 14 4-14 5 17 9-8-3 27H17z"/><circle cx="14" cy="22" r="2.5"/><circle cx="28" cy="13" r="2.5"/><circle cx="36" cy="13" r="2.5"/><circle cx="50" cy="22" r="2.5"/>`,
-        k: `${base}<path d="M20 52l-2-18c0-6 5-10 11-11v-5h-5v-4h5v-5h6v5h5v4h-5v5c6 1 11 5 11 11l-2 18H20z"/><path d="M32 30v16M25 37h14" fill="none"/>`
+        r: `${base}<path d="M18 52V31l4-4V14h5v5h4v-5h2v5h4v-5h5v13l4 4v21H18z"/>`,
+        n: `${base}<path d="M20 52c1-11 3-18 9-24l-5-2 2-7 7-6 4 2 2-4 5 3 4 9c3 7 1 17-5 24l3 9H20z"/>`,
+        b: `${base}<path d="M22 52c1-6 4-10 6-14-5-4-7-10-4-17l8-9 8 9c3 7 1 13-4 17 2 4 5 8 6 14H22z"/>`,
+        q: `${base}<path d="M17 52l-3-27 9 8 5-17 4 14 4-14 5 17 9-8-3 27H17z"/>`,
+        k: `${base}<path d="M20 52l-2-18c0-6 5-10 11-11v-5h-5v-4h5v-5h6v5h5v4h-5v5c6 1 11 5 11 11l-2 18H20z"/>`
       };
-
-      return `
-        <svg class="piece-svg" viewBox="0 0 64 64" style="filter:${shadow}">
-          <g fill="${fill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
-            ${shapes[type] || ''}
-          </g>
-        </svg>`;
+      return `<svg class="piece-svg" viewBox="0 0 64 64"><g fill="${fill}" stroke="${stroke}" stroke-width="2.4" stroke-linejoin="round">${shapes[type]||''}</g></svg>`;
     }
 
     function showFx(text) {
-      const el = document.createElement('div');
-      el.className = 'fx-banner';
-      el.textContent = text;
-      $('fxLayer').innerHTML = '';
-      $('fxLayer').appendChild(el);
-      setTimeout(() => el.remove(), 1150);
+      const el = document.createElement('div'); el.className = 'fx-banner'; el.textContent = text;
+      $('fxLayer').innerHTML = ''; $('fxLayer').appendChild(el);
+      setTimeout(() => el.remove(), 900);
     }
 
-    function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
-
+    const inBounds = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
     function getPseudoMoves(b, r, c) {
-      const p = b[r][c];
-      if (!p) return [];
-      const col = p[0], t = p[1];
-      const moves = [];
-      const addRay = (dirs) => {
-        for (const [dr, dc] of dirs) {
-          let nr = r + dr, nc = c + dc;
-          while (inBounds(nr, nc)) {
-            const target = b[nr][nc];
-            if (!target) moves.push([nr, nc]);
-            else { if (target[0] !== col) moves.push([nr, nc]); break; }
-            nr += dr; nc += dc;
-          }
+      const p = b[r][c]; if (!p) return [];
+      const col = p[0], t = p[1], moves = [];
+      const ray = (dirs) => dirs.forEach(([dr, dc]) => {
+        let nr = r + dr, nc = c + dc;
+        while (inBounds(nr, nc)) {
+          const tg = b[nr][nc];
+          if (!tg) moves.push([nr, nc]);
+          else { if (tg[0] !== col) moves.push([nr, nc]); break; }
+          nr += dr; nc += dc;
         }
-      };
-
+      });
       if (t === 'p') {
-        const dir = col === 'w' ? -1 : 1;
-        const start = col === 'w' ? 6 : 1;
-        if (inBounds(r + dir, c) && !b[r + dir][c]) {
-          moves.push([r + dir, c]);
-          if (r === start && !b[r + 2 * dir][c]) moves.push([r + 2 * dir, c]);
+        const d = col === 'w' ? -1 : 1, st = col === 'w' ? 6 : 1;
+        if (inBounds(r+d, c) && !b[r+d][c]) {
+          moves.push([r+d, c]);
+          if (r === st && !b[r+2*d][c]) moves.push([r+2*d, c]);
         }
-        for (const dc of [-1, 1]) {
-          if (inBounds(r + dir, c + dc) && b[r + dir][c + dc] && b[r + dir][c + dc][0] !== col) {
-            moves.push([r + dir, c + dc]);
-          }
-        }
-      } else if (t === 'r') addRay([[1,0],[-1,0],[0,1],[0,-1]]);
-      else if (t === 'b') addRay([[1,1],[1,-1],[-1,1],[-1,-1]]);
-      else if (t === 'q') addRay([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
-      else if (t === 'n') {
-        for (const [dr, dc] of [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]]) {
-          if (inBounds(r+dr, c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col)) moves.push([r+dr, c+dc]);
-        }
-      } else if (t === 'k') {
-        for (const dr of [-1,0,1]) for (const dc of [-1,0,1]) {
-          if ((dr||dc) && inBounds(r+dr, c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col)) moves.push([r+dr, c+dc]);
-        }
-      } else if (t === 'J' || t === 'M') {
-        addRay([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
-        for (const [dr, dc] of [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]]) {
-          if (inBounds(r+dr, c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col)) moves.push([r+dr, c+dc]);
-        }
+        for (const dc of [-1, 1]) if (inBounds(r+d, c+dc) && b[r+d][c+dc] && b[r+d][c+dc][0] !== col) moves.push([r+d, c+dc]);
+      } else if (t === 'r') ray([[1,0],[-1,0],[0,1],[0,-1]]);
+      else if (t === 'b') ray([[1,1],[1,-1],[-1,1],[-1,-1]]);
+      else if (t === 'q') ray([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
+      else if (t === 'n') [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]].forEach(([dr,dc]) => inBounds(r+dr,c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col) && moves.push([r+dr,c+dc]));
+      else if (t === 'k') for (let dr=-1;dr<=1;dr++) for (let dc=-1;dc<=1;dc++) (dr||dc) && inBounds(r+dr,c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col) && moves.push([r+dr,c+dc]);
+      else if (t === 'J' || t === 'M') {
+        ray([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
+        [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]].forEach(([dr,dc]) => inBounds(r+dr,c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0] !== col) && moves.push([r+dr,c+dc]));
       }
       return moves;
     }
 
     function renderBoard() {
-      const el = $('board');
-      el.innerHTML = '';
+      const el = $('board'); el.innerHTML = '';
       $('lblTurn').textContent = turn === 'w' ? 'Trắng' : 'Đen';
-
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const sq = document.createElement('div');
-          sq.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
-          if (selected && selected.r === r && selected.c === c) sq.classList.add('sel');
-          const target = legalTargets.find(m => m[0] === r && m[1] === c);
-          if (target) sq.classList.add(board[r][c] ? 'cap' : 'hint');
-          const p = board[r][c];
-          if (p) sq.innerHTML = pieceSvg(p);
-          sq.onclick = () => onSqClick(r, c);
-          el.appendChild(sq);
-        }
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+        const sq = document.createElement('div');
+        sq.className = 'sq ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+        if (selected && selected.r === r && selected.c === c) sq.classList.add('sel');
+        if (legalTargets.some(m => m[0] === r && m[1] === c)) sq.classList.add(board[r][c] ? 'cap' : 'hint');
+        if (board[r][c]) sq.innerHTML = pieceSvg(board[r][c]);
+        sq.onclick = () => onSqClick(r, c);
+        el.appendChild(sq);
       }
-    }
-
-    function canControlColor(col) {
-      if (gameOver) return false;
-      if (mode === 'online') {
-        if (onlineRole === 'spectator' || !onlineRole) return false;
-        return onlineRole === col && turn === col;
-      }
-      if (user && user.isAdmin) return true;
-      if (mode === 'local') return turn === col;
-      if (mode === 'bot') return turn === col && col === botSide;
-      return false;
     }
 
     function onSqClick(r, c) {
       const p = board[r][c];
-      if (selected) {
-        const isTarget = legalTargets.some(m => m[0] === r && m[1] === c);
-        if (isTarget) {
-          const from = selected;
-          const moving = board[from.r][from.c];
-          const promo = (moving === 'wp' && r === 0) || (moving === 'bp' && r === 7) ? 'q' : null;
-          if (mode === 'online') {
-            socket.emit('make_move', { from, to: { r, c }, promotion: promo });
-          } else {
-            applyMoveLocal(from, { r, c }, promo);
-          }
-          selected = null; legalTargets = [];
-          renderBoard();
-          return;
-        }
+      if (selected && legalTargets.some(m => m[0] === r && m[1] === c)) {
+        const from = selected, mv = board[from.r][from.c];
+        const promo = (mv === 'wp' && r === 0) || (mv === 'bp' && r === 7) ? 'q' : null;
+        if (mode === 'online') socket.emit('make_move', { from, to: { r, c }, promotion: promo });
+        else applyMoveLocal(from, { r, c }, promo);
+        selected = null; legalTargets = []; renderBoard(); return;
       }
-
-      if (p && (canControlColor(p[0]) || (user && user.isAdmin && mode !== 'online'))) {
-        selected = { r, c };
-        legalTargets = getPseudoMoves(board, r, c);
-      } else if (mode === 'online' && p && onlineRole === p[0] && turn === p[0]) {
-        selected = { r, c };
-        legalTargets = getPseudoMoves(board, r, c);
-      } else if (user && user.isAdmin) {
-        selected = { r, c };
-        legalTargets = [];
-      } else {
-        selected = null; legalTargets = [];
-      }
+      const canMoveOnline = mode === 'online' && p && (onlineRole === p[0] && turn === p[0] || user?.isAdmin);
+      const canMoveLocal = mode !== 'online' && !gameOver && p && (user?.isAdmin || (mode === 'local' ? turn === p[0] : turn === p[0] && p[0] === botSide));
+      if (canMoveOnline || canMoveLocal) { selected = { r, c }; legalTargets = getPseudoMoves(board, r, c); }
+      else if (user?.isAdmin) { selected = { r, c }; legalTargets = []; }
+      else { selected = null; legalTargets = []; }
       renderBoard();
     }
 
     function applyMoveLocal(from, to, promo) {
-      const piece = board[from.r][from.c];
-      const captured = board[to.r][to.c];
-      board[to.r][to.c] = promo ? piece[0] + promo : piece;
-      board[from.r][from.c] = null;
-
-      if (piece[1] === 'J' && captured) showFx('⏱ THE WORLD!');
-      if (piece[1] === 'M' && captured) showFx('⚙ ADAPTED!');
-
-      if (captured && captured[1] === 'k') {
-        gameOver = true;
-        const winner = piece[0] === 'w' ? 'Trắng' : 'Đen';
-        $('gameMsg').textContent = `${winner} thắng!`;
-        if (mode === 'bot') recordResult(piece[0] === botSide ? 'w' : 'l');
-        return;
-      }
-
+      const piece = board[from.r][from.c], cap = board[to.r][to.c];
+      board[to.r][to.c] = promo ? piece[0] + promo : piece; board[from.r][from.c] = null;
+      if (piece[1] === 'J' && cap) showFx('⏱ THE WORLD!');
+      if (piece[1] === 'M' && cap) showFx('⚙ ADAPTED!');
+      if (cap && cap[1] === 'k') { gameOver = true; $('gameMsg').textContent = `${piece[0]==='w'?'Trắng':'Đen'} thắng!`; return; }
       turn = turn === 'w' ? 'b' : 'w';
       $('gameMsg').textContent = `Lượt ${turn === 'w' ? 'Trắng' : 'Đen'}`;
-
-      if (mode === 'bot' && turn !== botSide && !gameOver) {
-        setTimeout(runBotTurn, 280);
-      }
-    }
-
-    function evalBoard(b, botCol) {
-      let score = 0;
-      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-        const p = b[r][c];
-        if (!p) continue;
-        const v = PIECE_VALUES[p[1]] || 100;
-        score += (p[0] === botCol ? v : -v);
-      }
-      return score;
+      if (mode === 'bot' && turn !== botSide && !gameOver) setTimeout(runBotTurn, 260);
     }
 
     function runBotTurn() {
       if (gameOver || mode !== 'bot' || turn === botSide) return;
-      const botCol = botSide === 'w' ? 'b' : 'w';
-      const allMoves = [];
-      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-        const p = board[r][c];
-        if (p && p[0] === botCol) {
-          for (const [nr, nc] of getPseudoMoves(board, r, c)) {
-            allMoves.push({ from: { r, c }, to: { r: nr, c: nc } });
-          }
-        }
-      }
-      if (!allMoves.length) return;
-
-      let chosen = allMoves[Math.floor(Math.random() * allMoves.length)];
-      if (botLevel === 'hard' || botLevel === 'impossible') {
+      const botCol = botSide === 'w' ? 'b' : 'w', all = [];
+      for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (board[r][c]?.[0] === botCol)
+        getPseudoMoves(board, r, c).forEach(([nr, nc]) => all.push({ from:{r,c}, to:{r:nr,c:nc} }));
+      if (!all.length) return;
+      let chosen = all[Math.floor(Math.random() * all.length)];
+      if (botLevel !== 'easy') {
         let best = -1e9;
-        for (const m of allMoves) {
+        for (const m of all) {
           const snap = board.map(row => [...row]);
-          const piece = snap[m.from.r][m.from.c];
-          snap[m.to.r][m.to.c] = piece;
-          snap[m.from.r][m.from.c] = null;
-          let sc = evalBoard(snap, botCol);
-          if (botLevel === 'impossible') {
-            const oppCol = botCol === 'w' ? 'b' : 'w';
-            for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
-              const op = snap[r][c];
-              if (op && op[0] === oppCol) {
-                for (const [tr, tc] of getPseudoMoves(snap, r, c)) {
-                  if (tr === m.to.r && tc === m.to.c) sc -= (PIECE_VALUES[piece[1]] || 100) * 0.7;
-                }
-              }
-            }
-          }
-          sc += Math.random() * (botLevel === 'hard' ? 60 : 5);
+          snap[m.to.r][m.to.c] = snap[m.from.r][m.from.c]; snap[m.from.r][m.from.c] = null;
+          let sc = 0;
+          for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (snap[r][c]) sc += (snap[r][c][0]===botCol?1:-1)*(PIECE_VALUES[snap[r][c][1]]||100);
+          sc += Math.random() * (botLevel === 'hard' ? 50 : 5);
           if (sc > best) { best = sc; chosen = m; }
         }
       }
-      const moving = board[chosen.from.r][chosen.from.c];
-      const promo = (moving === 'wp' && chosen.to.r === 0) || (moving === 'bp' && chosen.to.r === 7) ? 'q' : null;
-      applyMoveLocal(chosen.from, chosen.to, promo);
-      renderBoard();
+      applyMoveLocal(chosen.from, chosen.to, null); renderBoard();
     }
 
     $('btnSpawn').onclick = () => {
-      if (!selected) return alert('Chọn 1 ô trên bàn cờ trước.');
+      if (!selected) return alert('Chọn 1 ô trước.');
       const code = $('admColor').value + $('admPiece').value;
-      if (mode === 'online') {
-        socket.emit('admin_spawn', { r: selected.r, c: selected.c, pieceCode: code, email: user.email });
-      } else {
-        board[selected.r][selected.c] = code;
-        showFx(`SPAWN ${code.toUpperCase()}`);
-        renderBoard();
-      }
+      if (mode === 'online') socket.emit('admin_spawn', { r:selected.r, c:selected.c, pieceCode:code, email:user.email });
+      else { board[selected.r][selected.c] = code; showFx(`SPAWN ${code.toUpperCase()}`); renderBoard(); }
     };
     $('btnRemove').onclick = () => {
-      if (!selected) return alert('Chọn 1 ô trên bàn cờ trước.');
-      if (mode === 'online') {
-        socket.emit('admin_remove', { r: selected.r, c: selected.c, email: user.email });
-      } else {
-        board[selected.r][selected.c] = null;
-        renderBoard();
-      }
+      if (!selected) return alert('Chọn 1 ô trước.');
+      if (mode === 'online') socket.emit('admin_remove', { r:selected.r, c:selected.c, email:user.email });
+      else { board[selected.r][selected.c] = null; renderBoard(); }
     };
-    $('btnStopTime').onclick = () => {
-      showFx('⏸ THE WORLD — GIỮ LƯỢT');
-      if (mode === 'online') socket.emit('admin_set_turn', { turn, email: user.email });
-    };
-    $('btnTurnW').onclick = () => {
-      turn = 'w';
-      if (mode === 'online') socket.emit('admin_set_turn', { turn: 'w', email: user.email });
-      renderBoard();
-    };
-    $('btnTurnB').onclick = () => {
-      turn = 'b';
-      if (mode === 'online') socket.emit('admin_set_turn', { turn: 'b', email: user.email });
-      renderBoard();
-    };
-    $('btnReset').onclick = () => {
-      board = INITIAL_BOARD(); turn = 'w'; gameOver = false; selected = null; legalTargets = [];
-      if (mode === 'online') socket.emit('reset_game');
-      renderBoard();
-    };
+    $('btnStopTime').onclick = () => { showFx('⏸ THE WORLD'); if (mode === 'online') socket.emit('admin_set_turn', { turn, email: user.email }); };
+    $('btnTurnW').onclick = () => { turn='w'; mode==='online' && socket.emit('admin_set_turn',{turn:'w',email:user.email}); renderBoard(); };
+    $('btnTurnB').onclick = () => { turn='b'; mode==='online' && socket.emit('admin_set_turn',{turn:'b',email:user.email}); renderBoard(); };
+    $('btnReset').onclick = () => { board=INITIAL_BOARD(); turn='w'; gameOver=false; selected=null; legalTargets=[]; mode==='online' && socket.emit('reset_game'); renderBoard(); };
 
-    const savedSess = sessionStorage.getItem('cv_session_v3');
-    if (savedSess) {
-      try {
-        const u = JSON.parse(savedSess);
-        if (u && u.name) setActiveUser(u, false);
-      } catch {}
-    }
-    syncModerationUI();
-    renderBoard();
+    const saved = sessionStorage.getItem('cv_session_v4');
+    if (saved) try { const u = JSON.parse(saved); if (u?.name) setActiveUser(u, false); } catch {}
+    syncModUI(); renderBoard();
   </script>
 </body>
 </html>
