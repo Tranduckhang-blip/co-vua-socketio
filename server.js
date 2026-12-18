@@ -1,169 +1,177 @@
-const express = require("express");
-const http = require("http");
-const crypto = require("crypto");
-const { Server } = require("socket.io");
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, {
+  cors: { origin: '*' }
+});
 
-app.use(express.static("public"));
+app.use(express.static(path.join(__dirname, 'public')));
 
-const ADMIN_KEY = process.env.ADMIN_KEY || "admin123";
+const ADMIN_EMAIL = 'duckhangt2@gmail.com';
 const rooms = new Map();
 
-const INITIAL_BOARD = () => {
-  const backRank = ["r", "n", "b", "q", "k", "b", "n", "r"];
-  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
-  for (let c = 0; c < 8; c++) {
-    board[0][c] = { color: "b", type: backRank[c] };
-    board[1][c] = { color: "b", type: "p" };
-    board[6][c] = { color: "w", type: "p" };
-    board[7][c] = { color: "w", type: backRank[c] };
-  }
-  return board;
-};
-
-function genCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
   for (let i = 0; i < 6; i++) {
-    code += chars[crypto.randomInt(chars.length)];
+    code += chars[Math.floor(Math.random() * chars.length)];
   }
-  return code;
+  return rooms.has(code) ? generateRoomCode() : code;
 }
 
-function serializeRoom(room) {
-  return {
-    code: room.code,
-    turn: room.turn,
-    board: room.board,
-    players: room.players.map((p) => ({ name: p.name, color: p.color })),
-    spectatorsCount: room.spectators.length,
-    lastEvent: room.lastEvent,
-  };
+function createInitialBoard() {
+  return [
+    ['br', 'bn', 'bb', 'bq', 'bk', 'bb', 'bn', 'br'],
+    ['bp', 'bp', 'bp', 'bp', 'bp', 'bp', 'bp', 'bp'],
+    [null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null],
+    [null, null, null, null, null, null, null, null],
+    ['wp', 'wp', 'wp', 'wp', 'wp', 'wp', 'wp', 'wp'],
+    ['wr', 'wn', 'wb', 'wq', 'wk', 'wb', 'wn', 'wr']
+  ];
 }
 
-io.on("connection", (socket) => {
-  socket.on("create_room", ({ name } = {}) => {
-    let code = genCode();
-    while (rooms.has(code)) code = genCode();
+function isAdmin(email) {
+  return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
+}
 
+io.on('connection', (socket) => {
+  // Tạo phòng mới
+  socket.on('create_room', ({ name, email } = {}) => {
+    const code = generateRoomCode();
     const room = {
       code,
-      turn: "w",
-      board: INITIAL_BOARD(),
-      players: [{ id: socket.id, name: (name || "Host").slice(0, 24), color: "w" }],
+      board: createInitialBoard(),
+      turn: 'w',
+      players: {
+        w: { id: socket.id, name: name || 'Trắng', email: email || '' },
+        b: null
+      },
       spectators: [],
-      lastEvent: "Phòng được tạo",
+      history: []
     };
     rooms.set(code, room);
     socket.join(code);
     socket.data.roomCode = code;
+    socket.data.role = 'w';
+    socket.data.email = email || '';
 
-    socket.emit("room_state", { role: "w", room: serializeRoom(room) });
+    socket.emit('room_joined', { code, role: 'w', room });
   });
 
-  socket.on("join_room", ({ code, name } = {}) => {
-    const cleanCode = String(code || "").trim().toUpperCase();
-    const room = rooms.get(cleanCode);
+  // Tham gia phòng
+  socket.on('join_room', ({ code, name, email } = {}) => {
+    const roomCode = (code || '').toUpperCase().trim();
+    const room = rooms.get(roomCode);
     if (!room) {
-      return socket.emit("room_error", "Không tìm thấy phòng 6 ký tự này.");
+      return socket.emit('error_msg', 'Không tìm thấy phòng ' + roomCode);
     }
 
-    socket.leave(socket.data.roomCode || "");
-    socket.join(cleanCode);
-    socket.data.roomCode = cleanCode;
-
-    const cleanName = (name || "Guest").slice(0, 24);
-    let role = "spectator";
-
-    const existing = room.players.find((p) => p.id === socket.id);
-    if (existing) {
-      role = existing.color;
-    } else if (room.players.length < 2) {
-      role = room.players[0].color === "w" ? "b" : "w";
-      room.players.push({ id: socket.id, name: cleanName, color: role });
+    let role = 'spectator';
+    if (!room.players.w) {
+      role = 'w';
+      room.players.w = { id: socket.id, name: name || 'Trắng', email: email || '' };
+    } else if (!room.players.b) {
+      role = 'b';
+      room.players.b = { id: socket.id, name: name || 'Đen', email: email || '' };
     } else {
-      room.spectators.push({ id: socket.id, name: cleanName });
+      room.spectators.push({ id: socket.id, name: name || 'Khán giả', email: email || '' });
     }
 
-    room.lastEvent = `${cleanName} vào phòng (${role})`;
-    io.to(cleanCode).emit("room_state", { room: serializeRoom(room) });
-    socket.emit("role_assigned", { role, code: cleanCode });
+    socket.join(roomCode);
+    socket.data.roomCode = roomCode;
+    socket.data.role = role;
+    socket.data.email = email || '';
+
+    socket.emit('room_joined', { code: roomCode, role, room });
+    io.to(roomCode).emit('room_update', room);
   });
 
-  socket.on("make_move", ({ code, from, to } = {}) => {
-    const room = rooms.get(String(code || "").toUpperCase());
-    if (!room || !from || !to) return;
-
-    const player = room.players.find((p) => p.id === socket.id);
-    if (!player || player.color !== room.turn) {
-      return socket.emit("room_error", "Chưa tới lượt bạn hoặc bạn đang là khán giả.");
-    }
-
-    const piece = room.board[from.r]?.[from.c];
-    if (!piece || piece.color !== player.color) {
-      return socket.emit("room_error", "Quân cờ không hợp lệ.");
-    }
-
-    room.board[to.r][to.c] = piece;
-    room.board[from.r][from.c] = null;
-    room.turn = room.turn === "w" ? "b" : "w";
-    room.lastEvent = `${player.name}: (${from.r},${from.c}) -> (${to.r},${to.c})`;
-
-    io.to(room.code).emit("room_state", { room: serializeRoom(room) });
-  });
-
-  socket.on("admin_spawn", ({ code, adminKey, r, c, color, type } = {}) => {
-    if (adminKey !== ADMIN_KEY) {
-      return socket.emit("room_error", "Sai admin key.");
-    }
-    const room = rooms.get(String(code || "").toUpperCase());
-    if (!room) return socket.emit("room_error", "Phòng không tồn tại.");
-    if (r < 0 || r > 7 || c < 0 || c > 7) return;
-
-    const allowed = new Set(["p", "r", "n", "b", "q", "k", "jotaro", "mahoraga"]);
-    const pieceType = allowed.has(type) ? type : "jotaro";
-    const pieceColor = color === "b" ? "b" : "w";
-
-    room.board[r][c] = {
-      color: pieceColor,
-      type: pieceType,
-      custom: ["jotaro", "mahoraga"].includes(pieceType),
-    };
-    room.lastEvent = `ADMIN spawn ${pieceColor.toUpperCase()} ${pieceType} tại (${r},${c})`;
-
-    io.to(room.code).emit("room_state", { room: serializeRoom(room) });
-  });
-
-  socket.on("admin_remove", ({ code, adminKey, r, c } = {}) => {
-    if (adminKey !== ADMIN_KEY) {
-      return socket.emit("room_error", "Sai admin key.");
-    }
-    const room = rooms.get(String(code || "").toUpperCase());
-    if (!room || !room.board[r]?.[c]) return;
-
-    room.board[r][c] = null;
-    room.lastEvent = `ADMIN xóa quân tại (${r},${c})`;
-    io.to(room.code).emit("room_state", { room: serializeRoom(room) });
-  });
-
-  socket.on("disconnect", () => {
+  // Đi quân (đồng bộ nước đi + phong cấp + nhập thành đơn giản)
+  socket.on('make_move', ({ from, to, promotion, nextTurn }) => {
     const code = socket.data.roomCode;
-    if (!code || !rooms.has(code)) return;
     const room = rooms.get(code);
-    room.players = room.players.filter((p) => p.id !== socket.id);
-    room.spectators = room.spectators.filter((s) => s.id !== socket.id);
-    if (room.players.length === 0 && room.spectators.length === 0) {
+    if (!room) return;
+
+    const piece = room.board[from.r][from.c];
+    if (!piece) return;
+
+    room.board[to.r][to.c] = promotion ? piece[0] + promotion : piece;
+    room.board[from.r][from.c] = null;
+    room.turn = nextTurn || (room.turn === 'w' ? 'b' : 'w');
+    room.history.push({ from, to, piece });
+
+    io.to(code).emit('room_update', room);
+  });
+
+  // Quyền Admin: Triệu hồi quân tùy chỉnh (Jotaro 'wJ'/'bJ', Mahoraga 'wM'/'bM', hoặc quân thường)
+  socket.on('admin_spawn', ({ r, c, pieceCode, email }) => {
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
+    if (!room) return;
+    if (!isAdmin(email || socket.data.email)) {
+      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền này!');
+    }
+    if (r < 0 || r > 7 || c < 0 || c > 7) return;
+    room.board[r][c] = pieceCode;
+    io.to(code).emit('room_update', room);
+  });
+
+  // Quyền Admin: Xóa quân
+  socket.on('admin_remove', ({ r, c, email }) => {
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
+    if (!room) return;
+    if (!isAdmin(email || socket.data.email)) {
+      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền này!');
+    }
+    room.board[r][c] = null;
+    io.to(code).emit('room_update', room);
+  });
+
+  // Quyền Admin: Đổi lượt ép (Stop Time)
+  socket.on('admin_set_turn', ({ turn, email }) => {
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
+    if (!room || !isAdmin(email || socket.data.email)) return;
+    room.turn = turn;
+    io.to(code).emit('room_update', room);
+  });
+
+  // Reset bàn cờ
+  socket.on('reset_game', () => {
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
+    if (!room) return;
+    room.board = createInitialBoard();
+    room.turn = 'w';
+    room.history = [];
+    io.to(code).emit('room_update', room);
+  });
+
+  socket.on('disconnect', () => {
+    const code = socket.data.roomCode;
+    const room = rooms.get(code);
+    if (!room) return;
+
+    if (room.players.w?.id === socket.id) room.players.w = null;
+    else if (room.players.b?.id === socket.id) room.players.b = null;
+    else room.spectators = room.spectators.filter((s) => s.id !== socket.id);
+
+    io.to(code).emit('room_update', room);
+
+    if (!room.players.w && !room.players.b && room.spectators.length === 0) {
       rooms.delete(code);
-    } else {
-      io.to(code).emit("room_state", { room: serializeRoom(room) });
     }
   });
 });
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`Cờ Vua Socket.IO chạy tại http://localhost:${PORT} (ADMIN_KEY=${ADMIN_KEY})`);
+  console.log(`Server đang chạy tại http://localhost:${PORT}`);
 });
