@@ -41,7 +41,17 @@ function isAdmin(email) {
   return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
 }
 
+function cleanupExpiredBans() {
+  const now = Date.now();
+  for (const [k, b] of bans.entries()) {
+    if (b.until !== null && b.until <= now) {
+      bans.delete(k);
+    }
+  }
+}
+
 function getActiveBan(email, socketId) {
+  cleanupExpiredBans();
   const cleanEmail = String(email || '').trim().toLowerCase();
   const keys = [];
   if (cleanEmail) keys.push(cleanEmail);
@@ -51,14 +61,25 @@ function getActiveBan(email, socketId) {
   for (const k of keys) {
     const b = bans.get(k);
     if (!b) continue;
-    if (b.until !== null && b.until <= now) {
-      bans.delete(k);
-      continue;
-    }
     const remainingMin = b.until === null ? null : Math.max(1, Math.ceil((b.until - now) / 60000));
-    return { ...b, remainingMin };
+    return { ...b, key: k, remainingMin };
   }
   return null;
+}
+
+function serializeBans() {
+  cleanupExpiredBans();
+  const now = Date.now();
+  const list = [];
+  for (const [key, b] of bans.entries()) {
+    list.push({
+      key,
+      targetName: b.targetName || key,
+      reason: b.reason || 'Vi phạm luật chơi',
+      remainingMin: b.until === null ? null : Math.max(1, Math.ceil((b.until - now) / 60000))
+    });
+  }
+  return list;
 }
 
 function serializeRoom(room) {
@@ -111,6 +132,7 @@ io.on('connection', (socket) => {
     socket.data.name = name || 'Trắng';
 
     socket.emit('room_joined', { code, role: 'w', room: serializeRoom(room) });
+    if (isAdmin(cleanEmail)) socket.emit('bans_update', serializeBans());
   });
 
   socket.on('join_room', ({ code, name, email } = {}) => {
@@ -148,6 +170,7 @@ io.on('connection', (socket) => {
     socket.data.name = name || 'Người chơi';
 
     socket.emit('room_joined', { code: roomCode, role, room: serializeRoom(room) });
+    if (isAdmin(cleanEmail)) socket.emit('bans_update', serializeBans());
     io.to(roomCode).emit('room_update', serializeRoom(room));
   });
 
@@ -278,10 +301,41 @@ io.on('connection', (socket) => {
       io.to(code).emit('room_update', serializeRoom(room));
     }
 
+    socket.emit('bans_update', serializeBans());
     socket.emit('error_msg', mins === null
       ? `Đã ban vĩnh viễn ${resolvedName}.`
       : `Đã ban ${resolvedName} trong ${mins} phút.`
     );
+  });
+
+  socket.on('admin_unban', ({ targetEmail, targetSocketId, email } = {}) => {
+    if (!isAdmin(email || socket.data.email)) {
+      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền gỡ ban.');
+    }
+
+    const cleanEmail = String(targetEmail || '').trim().toLowerCase();
+    const cleanSock = String(targetSocketId || '').trim();
+    if (!cleanEmail && !cleanSock) {
+      return socket.emit('error_msg', 'Nhập email hoặc socket ID cần gỡ ban.');
+    }
+
+    let removed = false;
+    if (cleanEmail && bans.delete(cleanEmail)) removed = true;
+    if (cleanSock) {
+      const key = cleanSock.startsWith('sock:') ? cleanSock : 'sock:' + cleanSock;
+      if (bans.delete(key)) removed = true;
+    }
+
+    socket.emit('bans_update', serializeBans());
+    socket.emit('error_msg', removed
+      ? `Đã gỡ ban cho ${cleanEmail || cleanSock}.`
+      : 'Không tìm thấy mục ban đang hoạt động.'
+    );
+  });
+
+  socket.on('admin_bans_list', ({ email } = {}) => {
+    if (!isAdmin(email || socket.data.email)) return;
+    socket.emit('bans_update', serializeBans());
   });
 
   socket.on('admin_spawn', ({ r, c, pieceCode, email }) => {
