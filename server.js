@@ -2,25 +2,121 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
+const crypto = require('crypto');
+const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: '*' }
-});
+const io = new Server(server, { cors: { origin: '*' } });
 
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 const ADMIN_EMAIL = 'duckhangt2@gmail.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin1234';
+const USERS_FILE = path.join(__dirname, 'users.json');
+
 const rooms = new Map();
 const bans = new Map();
 
+function hashPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 64).toString('hex');
+}
+
+function loadUsers() {
+  try {
+    if (!fs.existsSync(USERS_FILE)) return {};
+    return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8') || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveUsers(users) {
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+}
+
+function isAdmin(email) {
+  return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
+}
+
+// --- API ĐĂNG KÝ / ĐĂNG NHẬP TRÊN SERVER ---
+app.post('/api/register', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const name = String(req.body?.name || '').trim() || email.split('@')[0];
+
+  if (!email.includes('@') || password.length < 4) {
+    return res.status(400).json({ error: 'Email không hợp lệ hoặc mật khẩu dưới 4 ký tự.' });
+  }
+  if (email === ADMIN_EMAIL) {
+    return res.status(403).json({ error: 'Email admin được khóa, hãy dùng tab Đăng nhập.' });
+  }
+
+  const users = loadUsers();
+  if (users[email]) {
+    return res.status(409).json({ error: 'Email này đã có người đăng ký.' });
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  users[email] = {
+    email,
+    name,
+    salt,
+    hash: hashPassword(password, salt),
+    elo: 1200,
+    w: 0,
+    d: 0,
+    l: 0
+  };
+  saveUsers(users);
+
+  const { salt: _s, hash: _h, ...safeUser } = users[email];
+  return res.json({ user: { ...safeUser, isAdmin: false } });
+});
+
+app.post('/api/login', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (email === ADMIN_EMAIL) {
+    if (password !== ADMIN_PASSWORD) {
+      return res.status(401).json({ error: 'Sai mật khẩu Admin.' });
+    }
+    return res.json({
+      user: {
+        email: ADMIN_EMAIL,
+        name: 'Admin',
+        elo: 9999,
+        w: 0,
+        d: 0,
+        l: 0,
+        isAdmin: true
+      }
+    });
+  }
+
+  const users = loadUsers();
+  const entry = users[email];
+  if (!entry) {
+    return res.status(401).json({ error: 'Sai email hoặc tài khoản chưa đăng ký.' });
+  }
+
+  const actual = Buffer.from(hashPassword(password, entry.salt), 'hex');
+  const expected = Buffer.from(entry.hash, 'hex');
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    return res.status(401).json({ error: 'Sai email hoặc mật khẩu.' });
+  }
+
+  const { salt: _s, hash: _h, ...safeUser } = entry;
+  return res.json({ user: { ...safeUser, isAdmin: false } });
+});
+
+// --- BAN / PHÒNG ---
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
+  for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
   return rooms.has(code) ? generateRoomCode() : code;
 }
 
@@ -37,16 +133,10 @@ function createInitialBoard() {
   ];
 }
 
-function isAdmin(email) {
-  return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
-}
-
 function cleanupExpiredBans() {
   const now = Date.now();
   for (const [k, b] of bans.entries()) {
-    if (b.until !== null && b.until <= now) {
-      bans.delete(k);
-    }
+    if (b.until !== null && b.until <= now) bans.delete(k);
   }
 }
 
@@ -70,16 +160,12 @@ function getActiveBan(email, socketId) {
 function serializeBans() {
   cleanupExpiredBans();
   const now = Date.now();
-  const list = [];
-  for (const [key, b] of bans.entries()) {
-    list.push({
-      key,
-      targetName: b.targetName || key,
-      reason: b.reason || 'Vi phạm luật chơi',
-      remainingMin: b.until === null ? null : Math.max(1, Math.ceil((b.until - now) / 60000))
-    });
-  }
-  return list;
+  return [...bans.entries()].map(([key, b]) => ({
+    key,
+    targetName: b.targetName || key,
+    reason: b.reason || 'Vi phạm luật chơi',
+    remainingMin: b.until === null ? null : Math.max(1, Math.ceil((b.until - now) / 60000))
+  }));
 }
 
 function serializeRoom(room) {
@@ -88,12 +174,8 @@ function serializeRoom(room) {
     board: room.board,
     turn: room.turn,
     players: {
-      w: room.players.w
-        ? { id: room.players.w.id, name: room.players.w.name, email: room.players.w.email }
-        : null,
-      b: room.players.b
-        ? { id: room.players.b.id, name: room.players.b.name, email: room.players.b.email }
-        : null
+      w: room.players.w ? { id: room.players.w.id, name: room.players.w.name, email: room.players.w.email } : null,
+      b: room.players.b ? { id: room.players.b.id, name: room.players.b.name, email: room.players.b.email } : null
     },
     spectatorsCount: room.spectators.length,
     reports: room.reports || []
@@ -102,9 +184,7 @@ function serializeRoom(room) {
 
 io.on('connection', (socket) => {
   const initialBan = getActiveBan('', socket.id);
-  if (initialBan) {
-    socket.emit('banned_notice', initialBan);
-  }
+  if (initialBan) socket.emit('banned_notice', initialBan);
 
   socket.on('create_room', ({ name, email } = {}) => {
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -116,10 +196,7 @@ io.on('connection', (socket) => {
       code,
       board: createInitialBoard(),
       turn: 'w',
-      players: {
-        w: { id: socket.id, name: name || 'Trắng', email: cleanEmail },
-        b: null
-      },
+      players: { w: { id: socket.id, name: name || 'Trắng', email: cleanEmail }, b: null },
       spectators: [],
       history: [],
       reports: []
@@ -142,9 +219,7 @@ io.on('connection', (socket) => {
 
     const roomCode = String(code || '').toUpperCase().trim();
     const room = rooms.get(roomCode);
-    if (!room) {
-      return socket.emit('error_msg', 'Không tìm thấy phòng ' + roomCode);
-    }
+    if (!room) return socket.emit('error_msg', 'Không tìm thấy phòng ' + roomCode);
 
     let role = 'spectator';
     if (cleanEmail && room.players.w?.email === cleanEmail) {
@@ -235,9 +310,7 @@ io.on('connection', (socket) => {
 
     socket.emit('error_msg', `Đã gửi tố cáo ${target.name} (${report.reason}).`);
     for (const [, s] of io.sockets.sockets) {
-      if (s.rooms.has(code) && isAdmin(s.data.email)) {
-        s.emit('reports_update', room.reports);
-      }
+      if (s.rooms.has(code) && isAdmin(s.data.email)) s.emit('reports_update', room.reports);
     }
   });
 
@@ -263,7 +336,7 @@ io.on('connection', (socket) => {
     }
 
     if (!resolvedEmail && !resolvedSocketId) {
-      return socket.emit('error_msg', 'Không tìm thấy mục tiêu để ban (chọn ghế Trắng/Đen hoặc nhập email).');
+      return socket.emit('error_msg', 'Không tìm thấy mục tiêu để ban.');
     }
     if (resolvedEmail === ADMIN_EMAIL) {
       return socket.emit('error_msg', 'Không thể ban tài khoản admin.');
@@ -292,20 +365,13 @@ io.on('connection', (socket) => {
     }
 
     if (room) {
-      if (room.players.w && ((resolvedEmail && room.players.w.email === resolvedEmail) || room.players.w.id === resolvedSocketId)) {
-        room.players.w = null;
-      }
-      if (room.players.b && ((resolvedEmail && room.players.b.email === resolvedEmail) || room.players.b.id === resolvedSocketId)) {
-        room.players.b = null;
-      }
+      if (room.players.w && ((resolvedEmail && room.players.w.email === resolvedEmail) || room.players.w.id === resolvedSocketId)) room.players.w = null;
+      if (room.players.b && ((resolvedEmail && room.players.b.email === resolvedEmail) || room.players.b.id === resolvedSocketId)) room.players.b = null;
       io.to(code).emit('room_update', serializeRoom(room));
     }
 
     socket.emit('bans_update', serializeBans());
-    socket.emit('error_msg', mins === null
-      ? `Đã ban vĩnh viễn ${resolvedName}.`
-      : `Đã ban ${resolvedName} trong ${mins} phút.`
-    );
+    socket.emit('error_msg', mins === null ? `Đã ban vĩnh viễn ${resolvedName}.` : `Đã ban ${resolvedName} trong ${mins} phút.`);
   });
 
   socket.on('admin_unban', ({ targetEmail, targetSocketId, email } = {}) => {
@@ -327,10 +393,7 @@ io.on('connection', (socket) => {
     }
 
     socket.emit('bans_update', serializeBans());
-    socket.emit('error_msg', removed
-      ? `Đã gỡ ban cho ${cleanEmail || cleanSock}.`
-      : 'Không tìm thấy mục ban đang hoạt động.'
-    );
+    socket.emit('error_msg', removed ? `Đã gỡ ban cho ${cleanEmail || cleanSock}.` : 'Không tìm thấy mục ban đang hoạt động.');
   });
 
   socket.on('admin_bans_list', ({ email } = {}) => {
@@ -341,8 +404,7 @@ io.on('connection', (socket) => {
   socket.on('admin_spawn', ({ r, c, pieceCode, email }) => {
     const code = socket.data.roomCode;
     const room = rooms.get(code);
-    if (!room) return;
-    if (!isAdmin(email || socket.data.email)) return socket.emit('error_msg', 'Chỉ admin mới có quyền này!');
+    if (!room || !isAdmin(email || socket.data.email)) return;
     if (r < 0 || r > 7 || c < 0 || c > 7) return;
     room.board[r][c] = pieceCode;
     io.to(code).emit('room_update', serializeRoom(room));
@@ -351,8 +413,7 @@ io.on('connection', (socket) => {
   socket.on('admin_remove', ({ r, c, email }) => {
     const code = socket.data.roomCode;
     const room = rooms.get(code);
-    if (!room) return;
-    if (!isAdmin(email || socket.data.email)) return socket.emit('error_msg', 'Chỉ admin mới có quyền này!');
+    if (!room || !isAdmin(email || socket.data.email)) return;
     room.board[r][c] = null;
     io.to(code).emit('room_update', serializeRoom(room));
   });
@@ -388,13 +449,9 @@ io.on('connection', (socket) => {
 
     const wGone = !room.players.w || !room.players.w.id;
     const bGone = !room.players.b || !room.players.b.id;
-    if (wGone && bGone && room.spectators.length === 0) {
-      rooms.delete(code);
-    }
+    if (wGone && bGone && room.spectators.length === 0) rooms.delete(code);
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Server đang chạy tại http://localhost:${PORT}`);
-});
+server.listen(PORT, () => console.log(`Server chạy tại port ${PORT}`));
