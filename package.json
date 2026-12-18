@@ -1,0 +1,13 @@
+{
+  "name": "co-vua-socketio",
+  "version": "1.0.0",
+  "description": "Cờ Vua Online Socket.IO với phòng 6 ký tự, spectator và admin spawn quân",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "socket.io": "^4.8.0"
+  }
+}
