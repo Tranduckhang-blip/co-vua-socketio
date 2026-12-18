@@ -13,6 +13,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const ADMIN_EMAIL = 'duckhangt2@gmail.com';
 const rooms = new Map();
+const bans = new Map();
 
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -40,39 +41,86 @@ function isAdmin(email) {
   return String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
 }
 
+function getActiveBan(email, socketId) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const keys = [];
+  if (cleanEmail) keys.push(cleanEmail);
+  if (socketId) keys.push('sock:' + socketId);
+
+  const now = Date.now();
+  for (const k of keys) {
+    const b = bans.get(k);
+    if (!b) continue;
+    if (b.until !== null && b.until <= now) {
+      bans.delete(k);
+      continue;
+    }
+    const remainingMin = b.until === null ? null : Math.max(1, Math.ceil((b.until - now) / 60000));
+    return { ...b, remainingMin };
+  }
+  return null;
+}
+
+function serializeRoom(room) {
+  return {
+    code: room.code,
+    board: room.board,
+    turn: room.turn,
+    players: {
+      w: room.players.w ? { id: room.players.w.id, name: room.players.w.name, email: room.players.w.email } : null,
+      b: room.players.b ? { id: room.players.b.id, name: room.players.b.name, email: room.players.b.email } : null
+    },
+    spectatorsCount: room.spectators.length,
+    reports: room.reports || []
+  };
+}
+
 io.on('connection', (socket) => {
+  const initialBan = getActiveBan('', socket.id);
+  if (initialBan) {
+    socket.emit('banned_notice', initialBan);
+  }
+
   socket.on('create_room', ({ name, email } = {}) => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const ban = getActiveBan(cleanEmail, socket.id);
+    if (ban) return socket.emit('banned_notice', ban);
+
     const code = generateRoomCode();
     const room = {
       code,
       board: createInitialBoard(),
       turn: 'w',
       players: {
-        w: { id: socket.id, name: name || 'Trắng', email: (email || '').toLowerCase() },
+        w: { id: socket.id, name: name || 'Trắng', email: cleanEmail },
         b: null
       },
       spectators: [],
-      history: []
+      history: [],
+      reports: []
     };
     rooms.set(code, room);
     socket.join(code);
     socket.data.roomCode = code;
     socket.data.role = 'w';
-    socket.data.email = (email || '').toLowerCase();
+    socket.data.email = cleanEmail;
+    socket.data.name = name || 'Trắng';
 
-    socket.emit('room_joined', { code, role: 'w', room });
+    socket.emit('room_joined', { code, role: 'w', room: serializeRoom(room) });
   });
 
   socket.on('join_room', ({ code, name, email } = {}) => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const ban = getActiveBan(cleanEmail, socket.id);
+    if (ban) return socket.emit('banned_notice', ban);
+
     const roomCode = (code || '').toUpperCase().trim();
     const room = rooms.get(roomCode);
     if (!room) {
       return socket.emit('error_msg', 'Không tìm thấy phòng ' + roomCode);
     }
 
-    const cleanEmail = (email || '').toLowerCase();
     let role = 'spectator';
-
     if (cleanEmail && room.players.w?.email === cleanEmail) {
       role = 'w';
       room.players.w.id = socket.id;
@@ -93,12 +141,16 @@ io.on('connection', (socket) => {
     socket.data.roomCode = roomCode;
     socket.data.role = role;
     socket.data.email = cleanEmail;
+    socket.data.name = name || 'Người chơi';
 
-    socket.emit('room_joined', { code: roomCode, role, room });
-    io.to(roomCode).emit('room_update', room);
+    socket.emit('room_joined', { code: roomCode, role, room: serializeRoom(room) });
+    io.to(roomCode).emit('room_update', serializeRoom(room));
   });
 
   socket.on('make_move', ({ from, to, promotion } = {}) => {
+    const ban = getActiveBan(socket.data.email, socket.id);
+    if (ban) return socket.emit('banned_notice', ban);
+
     const code = socket.data.roomCode;
     const room = rooms.get(code);
     if (!room || !from || !to) return;
@@ -109,7 +161,6 @@ io.on('connection', (socket) => {
     if (role !== 'w' && role !== 'b' && !admin) {
       return socket.emit('error_msg', 'Khán giả không được điều khiển quân cờ.');
     }
-
     if (
       from.r < 0 || from.r > 7 || from.c < 0 || from.c > 7 ||
       to.r < 0 || to.r > 7 || to.c < 0 || to.c > 7
@@ -117,16 +168,11 @@ io.on('connection', (socket) => {
 
     const piece = room.board[from.r][from.c];
     if (!piece) return;
-
     const pieceColor = piece[0];
 
     if (!admin) {
-      if (role !== pieceColor) {
-        return socket.emit('error_msg', 'Không thể điều khiển quân của đối phương.');
-      }
-      if (room.turn !== role) {
-        return socket.emit('error_msg', 'Chưa tới lượt của bạn.');
-      }
+      if (role !== pieceColor) return socket.emit('error_msg', 'Không thể điều khiển quân của đối phương.');
+      if (room.turn !== role) return socket.emit('error_msg', 'Chưa tới lượt của bạn.');
     }
 
     room.board[to.r][to.c] = promotion ? pieceColor + promotion : piece;
@@ -134,70 +180,77 @@ io.on('connection', (socket) => {
     room.turn = room.turn === 'w' ? 'b' : 'w';
     room.history.push({ from, to, piece, by: socket.data.email || role });
 
-    io.to(code).emit('room_update', room);
+    io.to(code).emit('room_update', serializeRoom(room));
   });
 
-  socket.on('admin_spawn', ({ r, c, pieceCode, email }) => {
+  socket.on('report_player', ({ targetSide, reason, email } = {}) => {
     const code = socket.data.roomCode;
     const room = rooms.get(code);
-    if (!room) return;
+    if (!room) return socket.emit('error_msg', 'Bạn chưa ở trong phòng nào.');
+
+    const target = targetSide === 'b' ? room.players.b : room.players.w;
+    if (!target) return socket.emit('error_msg', 'Ghế bị tố cáo hiện đang trống.');
+
+    const report = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      roomCode: code,
+      reporterEmail: String(email || socket.data.email || 'Khách').toLowerCase(),
+      targetSide,
+      targetName: target.name,
+      targetEmail: target.email || '',
+      targetSocketId: target.id || '',
+      reason: String(reason || 'Vi phạm').slice(0, 120),
+      createdAt: new Date().toISOString()
+    };
+
+    room.reports.unshift(report);
+    if (room.reports.length > 50) room.reports.pop();
+
+    socket.emit('error_msg', `Đã gửi tố cáo ${target.name} (${report.reason}).`);
+    for (const [, s] of io.sockets.sockets) {
+      if (s.rooms.has(code) && isAdmin(s.data.email)) {
+        s.emit('reports_update', room.reports);
+      }
+    }
+  });
+
+  socket.on('admin_ban', ({ targetSide, targetEmail, minutes, reason, email } = {}) => {
     if (!isAdmin(email || socket.data.email)) {
-      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền này!');
+      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền ban.');
     }
-    if (r < 0 || r > 7 || c < 0 || c > 7) return;
-    room.board[r][c] = pieceCode;
-    io.to(code).emit('room_update', room);
-  });
 
-  socket.on('admin_remove', ({ r, c, email }) => {
     const code = socket.data.roomCode;
-    const room = rooms.get(code);
-    if (!room) return;
-    if (!isAdmin(email || socket.data.email)) {
-      return socket.emit('error_msg', 'Chỉ admin duckhangt2@gmail.com mới có quyền này!');
+    const room = code ? rooms.get(code) : null;
+
+    let resolvedEmail = String(targetEmail || '').trim().toLowerCase();
+    let resolvedSocketId = '';
+    let resolvedName = resolvedEmail || 'Người chơi';
+
+    if (room && (targetSide === 'w' || targetSide === 'b')) {
+      const p = room.players[targetSide];
+      if (p) {
+        resolvedEmail = resolvedEmail || (p.email || '').toLowerCase();
+        resolvedSocketId = p.id || '';
+        resolvedName = p.name || resolvedEmail;
+      }
     }
-    room.board[r][c] = null;
-    io.to(code).emit('room_update', room);
-  });
 
-  socket.on('admin_set_turn', ({ turn, email }) => {
-    const code = socket.data.roomCode;
-    const room = rooms.get(code);
-    if (!room || !isAdmin(email || socket.data.email)) return;
-    room.turn = turn;
-    io.to(code).emit('room_update', room);
-  });
-
-  socket.on('reset_game', () => {
-    const code = socket.data.roomCode;
-    const room = rooms.get(code);
-    if (!room) return;
-    room.board = createInitialBoard();
-    room.turn = 'w';
-    room.history = [];
-    io.to(code).emit('room_update', room);
-  });
-
-  socket.on('disconnect', () => {
-    const code = socket.data.roomCode;
-    const room = rooms.get(code);
-    if (!room) return;
-
-    if (room.players.w?.id === socket.id) room.players.w.id = null;
-    else if (room.players.b?.id === socket.id) room.players.b.id = null;
-    else room.spectators = room.spectators.filter((s) => s.id !== socket.id);
-
-    io.to(code).emit('room_update', room);
-
-    const wGone = !room.players.w || !room.players.w.id;
-    const bGone = !room.players.b || !room.players.b.id;
-    if (wGone && bGone && room.spectators.length === 0) {
-      rooms.delete(code);
+    if (!resolvedEmail && !resolvedSocketId) {
+      return socket.emit('error_msg', 'Không tìm thấy mục tiêu để ban (chọn ghế Trắng/Đen hoặc nhập email).');
     }
-  });
-});
+    if (resolvedEmail === ADMIN_EMAIL) {
+      return socket.emit('error_msg', 'Không thể ban tài khoản admin.');
+    }
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Server đang chạy tại http://localhost:${PORT}`);
-});
+    const mins = minutes === null || minutes === '' ? null : Math.max(1, Number(minutes) || 15);
+    const until = mins === null ? null : Date.now() + mins * 60000;
+    const record = {
+      until,
+      minutes: mins,
+      reason: String(reason || 'Vi phạm luật chơi').slice(0, 120),
+      by: ADMIN_EMAIL,
+      targetName: resolvedName
+    };
+
+    if (resolvedEmail) bans.set(resolvedEmail, record);
+    if (resolvedSocketId) bans.set('sock:' + resolved
